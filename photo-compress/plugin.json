@@ -1,0 +1,8 @@
+{
+  "id": "roche-photo-compress",
+  "name": "照片自动压缩",
+  "version": "0.1.0",
+  "description": "在聊天的相册入口自动缩小新照片，可在加号菜单随时关闭。",
+  "entry": "releases/0.1.0/plugin.js",
+  "permissions": ["storage", "ui"]
+}
