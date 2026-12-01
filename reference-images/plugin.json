@@ -1,7 +1,7 @@
 {
   "id": "roche-reference-plus",
   "name": "锁脸多图参考",
-  "version": "0.6.1",
-  "description": "群聊与角色相册按画面人物匹配参考；人设库保存我的参考，线下跟随当前聊天人设。",
-  "entry": "releases/0.6.1/roche-reference-plus.js"
+  "version": "0.7.0",
+  "description": "线上生图可选手机抓拍等内置拍法，按画面人物使用多图身份参考。",
+  "entry": "releases/0.7.0/roche-reference-plus.js"
 }

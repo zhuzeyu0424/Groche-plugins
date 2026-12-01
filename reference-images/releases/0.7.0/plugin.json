@@ -1,0 +1,7 @@
+{
+  "id": "roche-reference-plus",
+  "name": "锁脸多图参考",
+  "version": "0.7.0",
+  "description": "线上生图可选手机抓拍等内置拍法，按画面人物使用多图身份参考。",
+  "entry": "roche-reference-plus.js"
+}
