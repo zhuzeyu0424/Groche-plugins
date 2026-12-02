@@ -1,11 +1,13 @@
-# 锁脸多图参考 0.7.0
+# 锁脸多图参考 0.7.1
 
-[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.0)
+[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.1)
 
-打开「锁脸 → 多图参考 → 线上拍法」。可选手机随手拍、前置近拍、暗处闪光、旁人抓拍或原样。选项自动保存，作用于插件能确认来源的线上私聊及群聊出图。「原样」是初始选项。
+私聊和群聊按本轮画面里的**出镜人物**挑选参考。你可以直接说「拍他们」。聊天模型会结合前文，在原来的图片指令里指明出镜人物。重绘旧图时，会优先按你这次编辑后的画面匹配。如果画面和前文都无法确认是谁，生图会按场景描述继续，跳过无法确认的人物参考。
 
-内置拍法给当前画面增加取景、光线和动作时机的描述。启用锁脸时，提示词会要求保留人物稳定的面部特征，并按本次角度重新绘制。可以把同一个人的正面和四分之三侧面设为主参考，尽量选同一时期、背景简单、姿势和机位不同的照片。
+例如，Ghost 在镜头外给 Soap 和 Gaz 拍照时，生成记录应显示 Soap 和 Gaz 的参考。已启用的多图参考优先使用，也可使用角色已启用的原生锁脸图。一张图支持分别使用最多四位出镜人物的参考。「生成记录」可以核对本次实际提交的参考图和提示词。
 
-原有参考图、造型预设和保存方式继续使用。一张图的实际拍法和提示词可在「生成记录」查看。内置拍法沿用 Roche 原有生成流程，实际效果取决于所使用的生图模型。
+内置拍法仍在「锁脸 → 多图参考 → 线上拍法」，可选手机随手拍、前置近拍、暗处闪光、旁人抓拍或原样。原有参考图、造型预设和保存方式继续使用。
 
-[0.6.1 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.6.1/plugin.json)
+本版通过隔离 WebKit 测试，用模拟生图接口检查参考图选择与参数。实际人物相似度取决于绘图模型。
+
+[0.7.0 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.0/plugin.json)
