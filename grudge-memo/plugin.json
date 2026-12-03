@@ -1,0 +1,7 @@
+{
+  "id": "roche-grudge-memo",
+  "name": "记仇小本本",
+  "version": "0.1.0",
+  "description": "刷新查手机的备忘录时，让角色把近期没说出口的话写进一条私用备忘录。",
+  "entry": "releases/0.1.0/plugin.js"
+}
