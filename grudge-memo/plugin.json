@@ -1,7 +1,7 @@
 {
   "id": "roche-grudge-memo",
   "name": "记仇小本本",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "从 Roche 桌面打开独立小本本，给角色生成当天的私用日记，保留过去的记录。",
-  "entry": "releases/0.4.1/plugin.js"
+  "entry": "releases/0.4.2/plugin.js"
 }
