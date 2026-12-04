@@ -1,0 +1,7 @@
+{
+  "id": "roche-wechat-takeaway",
+  "name": "微信外卖小卡",
+  "version": "0.1.1",
+  "description": "将识别出的餐饮赠送单显示为紧凑的外卖卡片。",
+  "entry": "releases/0.1.1/plugin.js"
+}
