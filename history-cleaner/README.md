@@ -1,6 +1,6 @@
-# Roche 记录清理 0.1.2
+# Roche 记录清理 0.1.3
 
-[安装地址](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/history-cleaner/plugin.json?v=0.1.2)
+[安装地址](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/history-cleaner/plugin.json?v=0.1.3)
 
 在 Roche「插件 App 管理」粘贴安装地址。首次安装后刷新 Roche。
 
@@ -10,6 +10,8 @@
 - 线下：打开「历史记录」，标题下方点击「批量清理」。
 
 入口读取当前窗口的真实会话 ID，同名角色互不混用。插件桌面入口提供使用说明和「检查入口」。
+
+0.1.3 适配当前公开版 Roche 的原生批量删除接口。
 
 0.1.2 修复线下归档包含数字编号时确认阶段误报「记录或保护状态已变化」的问题。删除前会用数据库里原样的编号重新核对所选记录。
 
