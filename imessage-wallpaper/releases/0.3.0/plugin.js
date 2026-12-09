@@ -1,0 +1,548 @@
+/* Local wallpaper glass and full-wave playback for the Roche iMessage theme. */
+(() => {
+  'use strict';
+  const slot = '__rocheIMessageVoiceMotion';
+  window[slot]?.dispose();
+  const id = 'roche-imessage-voice-motion';
+  const name = 'iMessage 壁纸毛玻璃与语音波纹';
+  const version = '0.3.0';
+  const rootSelector = '.chat-viewport-root';
+  const cardSelector = '.chat-card--voice[data-card-type="voice"]';
+  const playerSelector = 'audio#tts-audio-player';
+  const marker = 'data-im-voice-playing';
+  const wallpaperMarker = 'data-im-wallpaper-appearance';
+  const themeMarker = 'data-im-frost-theme';
+  const surfaceMarker = 'data-im-frost-surface';
+  const textureProp = '--im-frost-wallpaper';
+  const sizeProp = '--im-frost-wallpaper-size';
+  const offsetProp = '--im-frost-offset';
+  const receivedText = '.chat-bubble--text.chat-bubble--received > .message-text';
+  const translatedText = ':has(> span:first-child > .translation-block):not(:has(strong,em,code,b,i,u,s,del,br))';
+  const receivedVoice = '.chat-card--voice.chat-card--received';
+  const controls = '.chat-header:has(.chat-header-title) .chat-header__inner, .chat-header .chat-header-title, ' +
+    '.chat-header .chat-header-button--settings, .chat-input-bar :is(.chat-input-plus,.chat-input-field)';
+  const aborter = new AbortController();
+  const listen = {capture: true, signal: aborter.signal};
+  const coreReaders = new Map();
+  const wallpapers = new Map();
+  const themeRoots = new Set();
+  const glassStyle = document.createElement('style');
+  glassStyle.id = `${id}-glass`;
+  glassStyle.textContent = `
+    .chat-viewport-root[${themeMarker}] {
+      --im-frost-bubble-wash: rgba(246,247,249,.70);
+      --im-frost-bubble-base: #f5f5f7;
+      --im-frost-bubble-edge: rgba(106,113,122,.24);
+      --im-frost-control-wash: rgba(248,249,252,.85);
+      --im-frost-control-base: #f8f8fa;
+      --im-frost-control-edge: rgba(255,255,255,.70);
+      --im-frost-control-rim: rgba(255,255,255,.65);
+    }
+    @supports (color: light-dark(white, black)) {
+      .chat-viewport-root[${themeMarker}] {
+        --im-frost-bubble-wash: light-dark(rgba(246,247,249,.70), rgba(24,25,28,.64));
+        --im-frost-bubble-base: light-dark(#f5f5f7, #242528);
+        --im-frost-bubble-edge: light-dark(rgba(106,113,122,.24), rgba(230,232,238,.27));
+        --im-frost-control-wash: light-dark(rgba(248,249,252,.85), rgba(13,14,17,.80));
+        --im-frost-control-base: light-dark(#f8f8fa, #141518);
+        --im-frost-control-edge: light-dark(rgba(255,255,255,.70), rgba(228,231,237,.17));
+        --im-frost-control-rim: light-dark(rgba(255,255,255,.65), rgba(248,248,250,.09));
+      }
+    }
+    .chat-viewport-root[${themeMarker}] ${receivedVoice}[${surfaceMarker}="bubble"],
+    .chat-viewport-root[${themeMarker}] ${receivedText}[${surfaceMarker}="bubble"],
+    .chat-viewport-root[${themeMarker}] ${receivedText}:has(> [${surfaceMarker}="bubble"]) {
+      --im-incoming-edge: var(--im-frost-bubble-edge);
+    }
+    .chat-viewport-root[${themeMarker}] ${receivedText}[${surfaceMarker}="bubble"]::before,
+    .chat-viewport-root[${themeMarker}] ${receivedText}${translatedText} > span:first-child[${surfaceMarker}="bubble"]::before,
+    .chat-viewport-root[${themeMarker}] ${receivedVoice}[${surfaceMarker}="bubble"]::before {
+      background: linear-gradient(var(--im-frost-bubble-wash), var(--im-frost-bubble-wash)) 0 0 / 100% 100% no-repeat,
+        var(${textureProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat var(--im-frost-bubble-base) !important;
+      opacity: 1 !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header:has(.chat-header-title) .chat-header__inner[${surfaceMarker}="control"],
+    .chat-viewport-root[${themeMarker}] .chat-header :is(.chat-header-title,.chat-header-button--settings)[${surfaceMarker}="control"],
+    .chat-viewport-root[${themeMarker}] .chat-input-bar :is(.chat-input-plus,.chat-input-field)[${surfaceMarker}="control"] {
+      background: linear-gradient(var(--im-frost-control-wash), var(--im-frost-control-wash)) 0 0 / 100% 100% no-repeat border-box,
+        var(${textureProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat border-box var(--im-frost-control-base) !important;
+      border-color: var(--im-frost-control-edge) !important;
+      box-shadow: inset 0 1px 0 var(--im-frost-control-rim), 0 3px 12px rgba(16,18,23,.10) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-input-bar .chat-input-field[${surfaceMarker}="control"]:focus-within {
+      border-color: var(--im-blue) !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile,
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile .chat-header-title {
+      max-width: min(60vw,300px) !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile .chat-header-title {
+      position: relative !important;
+      display: block !important;
+      box-sizing: border-box !important;
+      padding-inline: 25px !important;
+      text-align: center !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile .chat-header-title::after {
+      position: absolute;
+      top: 50%;
+      right: 10px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+  `;
+  document.head.append(glassStyle);
+  let player = document.querySelector(playerSelector);
+  if (!(player?.readyState >= 3 && !player.paused && !player.ended && player.currentTime > 0)) player = null;
+  let marked = null;
+  let frame = 0;
+  let wallpaperFrame = 0;
+  let revision = 0;
+
+  function mark(card) {
+    if (marked === card) return;
+    marked?.removeAttribute(marker);
+    marked = card;
+    marked?.setAttribute(marker, '');
+  }
+
+  function readCore(url) {
+    if (!coreReaders.has(url)) {
+      // The minified export name can change. The inspected native reader is a
+      // single comparison with the shared player's message key.
+      const comparison = /^([\w$]+)=>[\w$]+(?:\.value|\[(?:["']value["']|[\w$]+\(\d+,"[^"\r\n]*"\))\])===\1$/;
+      coreReaders.set(url, import(url).then(core => {
+        const readers = Object.values(core).filter(value => typeof value === 'function' &&
+          comparison.test(Function.prototype.toString.call(value)));
+        return readers.length === 1 ? readers[0] : null;
+      }).catch(() => null));
+    }
+    return coreReaders.get(url);
+  }
+
+  async function sync() {
+    frame = 0;
+    const active = player;
+    const ticket = ++revision;
+    if (document.hidden || !active?.isConnected || active.paused || active.ended || active.error) {
+      mark(null);
+      return;
+    }
+    const roots = [...document.querySelectorAll(rootSelector)].filter(root =>
+      getComputedStyle(root).getPropertyValue('--im-wave-period').trim());
+    if (!roots.length) { mark(null); return; }
+
+    const resources = performance.getEntriesByType('resource').map(entry => entry.name);
+    const preloads = [...document.querySelectorAll('link[rel="modulepreload"][href]')].map(link => link.href);
+    const sources = new Set([...resources, ...preloads].filter(source => {
+      const url = new URL(source, location.href);
+      return url.origin === location.origin && /\/ai-core-[\w-]+\.js$/.test(url.pathname);
+    }));
+    const readers = (await Promise.all([...sources].map(readCore))).filter(Boolean);
+    if (aborter.signal.aborted || ticket !== revision || player !== active || !active.isConnected || document.hidden) return;
+
+    const cards = roots.flatMap(root => [...root.querySelectorAll(cardSelector)]);
+    const card = cards.find(candidate => {
+      const row = candidate.closest('[id^="msg-"]');
+      if (!candidate.isConnected || !row) return false;
+      return readers.some(read => {
+        try { return read('tts_' + row.id.slice(4)) === true; }
+        catch { return false; }
+      });
+    });
+    mark(card || null);
+  }
+
+  function requestSync() {
+    if (!frame && !aborter.signal.aborted) frame = requestAnimationFrame(sync);
+  }
+
+  function readWallpaper(root, style) {
+    // Roche puts a single centered, cover-sized image on the viewport.
+    const background = root.style.backgroundImage || style.backgroundImage;
+    const match = background.match(/^url\((?:"([^"]*)"|'([^']*)'|([^()]*))\)$/);
+    if (!match) return '';
+    try {
+      const url = new URL(match[1] ?? match[2] ?? match[3], location.href);
+      if (url.protocol === 'data:') return /^data:image\//i.test(url.href) ? url.href : '';
+      return /^(https?:|blob:)$/.test(url.protocol) ? url.href : '';
+    } catch { return ''; }
+  }
+
+  function sampleWallpaper(root, image) {
+    const width = root.clientWidth;
+    const height = root.clientHeight;
+    if (!width || !height || !image.naturalWidth || !image.naturalHeight) return null;
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    const shownWidth = width / scale;
+    const shownHeight = height / scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 32;
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    if (!context) return null;
+    try {
+      context.drawImage(image, (image.naturalWidth - shownWidth) / 2,
+        (image.naturalHeight - shownHeight) / 2, shownWidth, shownHeight, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let brightness = 0;
+      let coverage = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3] / 255;
+        brightness += alpha * (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]);
+        coverage += alpha;
+      }
+      return coverage > canvas.width * canvas.height / 4 ? brightness / (255 * coverage) : null;
+    } catch { return null; }
+  }
+
+  function makeFrostTexture(image) {
+    const scale = Math.min(1, 160 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    try {
+      context.drawImage(image, 0, 0, width, height);
+      const pixels = context.getImageData(0, 0, width, height);
+      const buffer = new Uint8ClampedArray(pixels.data.length);
+      // Two separable passes soften the source pixels once per wallpaper.
+      // The same prefiltered texture is positioned under every surface.
+      const radius = 2;
+      for (let pass = 0; pass < 2; pass++) {
+        for (const horizontal of [true, false]) {
+          const source = horizontal ? pixels.data : buffer;
+          const target = horizontal ? buffer : pixels.data;
+          const lines = horizontal ? height : width;
+          const length = horizontal ? width : height;
+          const step = horizontal ? 4 : width * 4;
+          for (let line = 0; line < lines; line++) {
+            const start = line * (horizontal ? width * 4 : 4);
+            for (let channel = 0; channel < 4; channel++) {
+              const origin = start + channel;
+              let sum = 0;
+              for (let i = -radius; i <= radius; i++) {
+                sum += source[origin + Math.min(length - 1, Math.max(0, i)) * step];
+              }
+              for (let i = 0; i < length; i++) {
+                target[origin + i * step] = sum / (2 * radius + 1);
+                sum += source[origin + Math.min(length - 1, i + radius + 1) * step] -
+                  source[origin + Math.max(0, i - radius) * step];
+              }
+            }
+          }
+        }
+      }
+      context.putImageData(pixels, 0, 0);
+      return canvas.toDataURL('image/png');
+    } catch { return null; }
+  }
+
+  function resolveLength(value, available) {
+    if (value?.endsWith('%')) return available * parseFloat(value) / 100;
+    if (value?.endsWith('px')) return parseFloat(value);
+    return null;
+  }
+
+  function wallpaperBounds(root, image) {
+    const style = getComputedStyle(root);
+    const box = root.getBoundingClientRect();
+    const fixed = style.backgroundAttachment === 'fixed';
+    const width = fixed ? window.innerWidth : box.width;
+    const height = fixed ? window.innerHeight : box.height;
+    if (!width || !height) return null;
+    const ratio = image.naturalWidth / image.naturalHeight;
+    let imageWidth;
+    let imageHeight;
+    if (style.backgroundSize === 'cover' || style.backgroundSize === 'contain') {
+      const horizontal = width / image.naturalWidth;
+      const vertical = height / image.naturalHeight;
+      const scale = style.backgroundSize === 'cover' ? Math.max(horizontal, vertical) : Math.min(horizontal, vertical);
+      imageWidth = image.naturalWidth * scale;
+      imageHeight = image.naturalHeight * scale;
+    } else {
+      const [x, y] = style.backgroundSize.split(/\s+/);
+      const w = resolveLength(x, width);
+      const h = resolveLength(y, height);
+      imageWidth = w ?? (h === null ? image.naturalWidth : h * ratio);
+      imageHeight = h ?? imageWidth / ratio;
+    }
+    if (!(imageWidth > 0 && imageHeight > 0)) return null;
+    const offsetX = resolveLength(style.backgroundPositionX, width - imageWidth);
+    const offsetY = resolveLength(style.backgroundPositionY, height - imageHeight);
+    return {
+      x: (fixed ? 0 : box.left) + (offsetX ?? (width - imageWidth) / 2),
+      y: (fixed ? 0 : box.top) + (offsetY ?? (height - imageHeight) / 2),
+      width: imageWidth,
+      height: imageHeight
+    };
+  }
+
+  function putStyle(element, property, value) {
+    if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
+  }
+
+  function removeFrost(element) {
+    element.removeAttribute(surfaceMarker);
+    element.style.removeProperty(offsetProp);
+  }
+
+  function makeFrostController(root, state) {
+    const targets = new Map();
+    const visible = new Set();
+    const painted = new Set();
+    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(requestFrost) : null;
+    const intersections = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && targets.has(entry.target)) visible.add(entry.target);
+        else visible.delete(entry.target);
+      }
+      requestFrost();
+    }, {root, rootMargin: '48px'}) : null;
+    resized?.observe(root);
+    let frame = 0;
+    let disposed = false;
+
+    function refreshTargets() {
+      const next = new Map();
+      for (const text of root.querySelectorAll(receivedText)) {
+        next.set(text.matches(translatedText) ? text.firstElementChild : text, 'bubble');
+      }
+      for (const voice of root.querySelectorAll(receivedVoice)) next.set(voice, 'bubble');
+      for (const control of root.querySelectorAll(controls)) next.set(control, 'control');
+
+      for (const target of targets.keys()) {
+        if (next.has(target)) continue;
+        intersections?.unobserve(target);
+        resized?.unobserve(target);
+        visible.delete(target);
+        if (painted.delete(target)) removeFrost(target);
+        targets.delete(target);
+      }
+      for (const [target, kind] of next) {
+        if (targets.has(target)) continue;
+        targets.set(target, kind);
+        if (kind === 'control') {
+          visible.add(target);
+          resized?.observe(target);
+        } else if (intersections) intersections.observe(target);
+        else visible.add(target);
+      }
+      requestFrost();
+    }
+
+    function drawFrost() {
+      frame = 0;
+      if (disposed || document.hidden || !root.isConnected) return;
+      const wall = wallpaperBounds(root, state.image);
+      const positions = [];
+      if (wall) {
+        for (const target of visible) {
+          const kind = targets.get(target);
+          if (!kind || !root.contains(target)) continue;
+          const bounds = target.getBoundingClientRect();
+          if (!bounds.width || !bounds.height) continue;
+          let x = bounds.left;
+          let y = bounds.top;
+          if (kind === 'bubble') {
+            const shape = getComputedStyle(target, '::before');
+            if (shape.content === 'none' || !shape.getPropertyValue('--im-joined-shape').trim()) continue;
+            x += target.clientLeft + (parseFloat(shape.left) || 0);
+            y += target.clientTop + (parseFloat(shape.top) || 0);
+          }
+          positions.push({target, kind, x, y});
+        }
+      }
+
+      const active = new Set(positions.map(({target}) => target));
+      for (const target of painted) {
+        if (active.has(target)) continue;
+        removeFrost(target);
+        painted.delete(target);
+      }
+      if (!wall) return;
+      putStyle(root, sizeProp, `${wall.width.toFixed(2)}px ${wall.height.toFixed(2)}px`);
+      for (const {target, kind, x, y} of positions) {
+        putStyle(target, offsetProp, `${(wall.x - x).toFixed(2)}px ${(wall.y - y).toFixed(2)}px`);
+        if (!painted.has(target)) {
+          target.setAttribute(surfaceMarker, kind);
+          painted.add(target);
+        }
+      }
+    }
+
+    function requestFrost() {
+      if (!frame && !disposed) frame = requestAnimationFrame(drawFrost);
+    }
+
+    root.addEventListener('scroll', requestFrost, {capture: true, passive: true});
+    const changes = new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList' || record.attributeName === 'class')) refreshTargets();
+      else requestFrost();
+    });
+    changes.observe(root, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden']});
+    putStyle(root, textureProp, `url("${state.texture}")`);
+    refreshTargets();
+    return {
+      request: requestFrost,
+      dispose() {
+        disposed = true;
+        cancelAnimationFrame(frame);
+        changes.disconnect();
+        intersections?.disconnect();
+        resized?.disconnect();
+        root.removeEventListener('scroll', requestFrost, true);
+        for (const target of painted) removeFrost(target);
+        root.style.removeProperty(sizeProp);
+        root.style.removeProperty(textureProp);
+      }
+    };
+  }
+
+  function applyWallpaper(root, state) {
+    if (aborter.signal.aborted || !root.isConnected || wallpapers.get(root) !== state || !state.ready) return;
+    if (state.automatic) {
+      const size = `${root.clientWidth}x${root.clientHeight}`;
+      if (size !== state.size) {
+        state.size = size;
+        state.brightness = sampleWallpaper(root, state.image);
+      }
+      const tone = state.brightness >= state.threshold ? 'light' : 'dark';
+      if (state.brightness === null) root.removeAttribute(wallpaperMarker);
+      else if (root.getAttribute(wallpaperMarker) !== tone) root.setAttribute(wallpaperMarker, tone);
+    } else {
+      root.removeAttribute(wallpaperMarker);
+    }
+    state.glass?.request();
+  }
+
+  function clearWallpaper(root) {
+    wallpapers.get(root)?.glass?.dispose();
+    wallpapers.delete(root);
+    root.removeAttribute(wallpaperMarker);
+  }
+
+  function syncWallpapers() {
+    wallpaperFrame = 0;
+    const roots = document.querySelectorAll(rootSelector);
+    for (const root of themeRoots) {
+      if (root.matches(rootSelector) && root.isConnected) continue;
+      clearWallpaper(root);
+      root.removeAttribute(themeMarker);
+      themeRoots.delete(root);
+    }
+    for (const root of roots) {
+      const style = getComputedStyle(root);
+      const isTheme = Boolean(style.getPropertyValue('--im-glass').trim() && style.getPropertyValue('--im-blue').trim());
+      if (!isTheme) {
+        clearWallpaper(root);
+        root.removeAttribute(themeMarker);
+        themeRoots.delete(root);
+        continue;
+      }
+      if (!themeRoots.has(root)) {
+        themeRoots.add(root);
+        root.setAttribute(themeMarker, '');
+      }
+      const isAutomatic = style.getPropertyValue('--im-wallpaper-mode').trim().toLowerCase() === 'auto' &&
+        style.getPropertyValue('--im-theme-mode').trim().replace(/\s+/g, ' ').toLowerCase() === 'light dark';
+      const url = readWallpaper(root, style);
+      if (!url) {
+        clearWallpaper(root);
+        continue;
+      }
+      const configured = style.getPropertyValue('--im-wallpaper-threshold').trim();
+      const value = Number(configured);
+      const threshold = configured && value >= 0 && value <= 1 ? value : .55;
+      let state = wallpapers.get(root);
+      if (state?.url === url) {
+        state.threshold = threshold;
+        state.automatic = isAutomatic;
+        applyWallpaper(root, state);
+        continue;
+      }
+      clearWallpaper(root);
+      const image = new Image();
+      state = {url, image, threshold, automatic: isAutomatic, ready: false, size: null, brightness: null};
+      wallpapers.set(root, state);
+      image.onload = () => {
+        if (aborter.signal.aborted || !root.isConnected || wallpapers.get(root) !== state) return;
+        state.ready = true;
+        if (image.naturalWidth && image.naturalHeight) {
+          state.texture = makeFrostTexture(image);
+          if (state.texture) state.glass = makeFrostController(root, state);
+        }
+        applyWallpaper(root, state);
+      };
+      if (/^https?:/.test(url) && new URL(url).origin !== location.origin) image.crossOrigin = 'anonymous';
+      image.src = url;
+    }
+  }
+
+  function requestWallpaperSync() {
+    if (!wallpaperFrame && !aborter.signal.aborted) wallpaperFrame = requestAnimationFrame(syncWallpapers);
+  }
+
+  function onMedia(event) {
+    const target = event.target;
+    if (!target.matches?.(playerSelector)) return;
+    if (event.type === 'playing') {
+      if (player !== target) mark(null);
+      player = target;
+      requestSync();
+    } else if (player === target) {
+      player = null;
+      mark(null);
+    }
+  }
+
+  for (const name of ['playing', 'waiting', 'pause', 'ended', 'error', 'emptied', 'abort']) {
+    document.addEventListener(name, onMedia, listen);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) mark(null);
+    else {
+      if (player) requestSync();
+      requestWallpaperSync();
+    }
+  }, listen);
+  window.addEventListener('resize', requestWallpaperSync, {signal: aborter.signal});
+  window.visualViewport?.addEventListener('resize', requestWallpaperSync, {signal: aborter.signal});
+  const observer = new MutationObserver(records => {
+    if (player && !player.isConnected) {
+      player = null;
+      mark(null);
+    } else if (player) requestSync();
+    const watched = `${rootSelector}, style, link[rel="stylesheet"]`;
+    if (records.some(record => record.target.matches?.(watched) ||
+      (record.attributeName === 'class' && record.target.querySelector?.(rootSelector)) ||
+      [...record.addedNodes, ...record.removedNodes].some(node => node.matches?.(watched) || node.querySelector?.(watched)))) {
+      requestWallpaperSync();
+    }
+  });
+  observer.observe(document.documentElement, {childList: true, subtree: true, attributes: true,
+    attributeFilter: ['style', 'class', 'data-im-appearance']});
+
+  window[slot] = {dispose() {
+    aborter.abort();
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(wallpaperFrame);
+    for (const root of themeRoots) {
+      clearWallpaper(root);
+      root.removeAttribute(themeMarker);
+    }
+    themeRoots.clear();
+    glassStyle.remove();
+    mark(null);
+    delete window[slot];
+  }};
+  window.RochePlugin?.register({id, name, version});
+  if (player) requestSync();
+  requestWallpaperSync();
+})();
