@@ -1,0 +1,7 @@
+{
+  "id": "roche-reference-plus",
+  "name": "锁脸多图参考",
+  "version": "0.7.3",
+  "description": "按画面匹配人物参考，支持关闭原生锁脸后继续生图。",
+  "entry": "roche-reference-plus.js"
+}
