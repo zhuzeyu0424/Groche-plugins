@@ -1,0 +1,8 @@
+{
+  "id": "roche-imessage-voice-motion",
+  "name": "iMessage 毛玻璃与引用细边试用版",
+  "version": "0.3.1",
+  "description": "试用版，让左右引用框取用局部模糊壁纸，保留现有的日夜外观和语音波纹。",
+  "entry": "releases/0.3.1/plugin.js",
+  "hash": "75ababf6a6caaedbe7a2e6129bc9a2955de2ea912ad93518980691372a848cf6"
+}
