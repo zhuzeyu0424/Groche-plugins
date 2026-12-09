@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.1 */
+/* Roche reference enhancement 0.7.2 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -57,7 +57,7 @@ function createRocheReferenceEngine(bridge) {
     // Existing explicit pairs retain their meaning. New profiles follow the
     // persona selected by Roche for the actual generating conversation.
     result.userSource=['auto','fixed','off'].includes(value.userSource)?value.userSource:result.pairedPersonaId?'fixed':'auto';
-    result.referenceMode=value.referenceMode==='faithful'?'faithful':'natural';
+    result.referenceMode=['natural','faithful','appearance'].includes(value.referenceMode)?value.referenceMode:'natural';
     const height=Number(value.heightCm);
     result.heightCm=Number.isFinite(height)&&height>=80&&height<=250?Math.round(height):0;
     result.subjectAliases=String(value.subjectAliases||'').trim().slice(0,500);
@@ -82,6 +82,13 @@ function createRocheReferenceEngine(bridge) {
       p.heightCm?'Subject height: '+p.heightCm+' cm. Use this as an approximate body-height cue, not a pixel measurement of the head.':''
     ].filter(Boolean).join(' ');
   }
+  function appearanceRules(p) {
+    return [
+      'Use the attached photographs as loose guides to recognizable features such as face shape, complexion and distinctive marks. Draw the face afresh at the angle, distance and scale of the current shot.',
+      'Use the current scene for expression, gaze, head angle, pose, clothing and lighting. Where the scene leaves these open, choose a gaze and a brief facial reaction appropriate to the action. Keep candid or partially hidden faces when the scene calls for them.',
+      p.heightCm?'Approximate subject height: '+p.heightCm+' cm.':''
+    ].filter(Boolean).join(' ');
+  }
   function options(id, prompt, legacy) {
     const entity = find(id);
     if (!entity || !Object.prototype.hasOwnProperty.call(entity, profileKey)) return legacy;
@@ -91,10 +98,11 @@ function createRocheReferenceEngine(bridge) {
   function plan(prompt, config, artist, opts = {}) {
     let references = [], appearance = '', style = '', skipped = false;
     const p = opts.rocheReferenceProfile ? cleanProfile(opts.rocheReferenceProfile) : null;
+    const appearanceOnly = p?.referenceMode === 'appearance';
     if (p) {
       if (p.enabled) {
         const useIdentity = p.identityMode === 'always' || bridge.identityAllowed(prompt, opts.faceLockEntityId);
-        if (useIdentity) references.push(...p.identityImages.map((image, index) => ({ image, role: 'identity', primary: p.primaryIndices.includes(index) })));
+        if (useIdentity) references.push(...p.identityImages.map((image, index) => ({ image, role: appearanceOnly ? 'appearance' : 'identity', primary: p.primaryIndices.includes(index) })));
         if (useIdentity) appearance = p.appearance || '';
         skipped = !useIdentity && Boolean(p.identityImages.length || p.appearance);
         if (p.styleImage) references.push({ image: p.styleImage, role: 'style' });
@@ -105,14 +113,21 @@ function createRocheReferenceEngine(bridge) {
     }
     if (references.length > maxIdentityImages + 1) throw new Error('此版本最多提交 4 张人物图和 1 张画风图。');
     for (const ref of references) if (!validImage(ref.image)) throw new Error('参考图无法读取；已停止生成，请重新选择图片。');
-    const instructions = references.map((ref, i) => ref.role === 'identity'
-      ? `Reference image ${i + 1}: ${ref.primary !== false ? 'PRIMARY identity reference' : 'SUPPLEMENTARY detail reference'} for ${String(opts.faceLockTargetName || 'the intended main subject').slice(0, 160)}.`
-      : `Reference image ${i + 1} is ONLY a visual style reference: use its rendering style, palette, lighting and texture. Do not copy its person's face, objects or composition unless requested.`);
-    if (references.some(r => r.role === 'identity')) instructions.push('All identity references show the SAME person in different views or states, not separate characters. The PRIMARY references jointly define the identity: use their shared facial structure, age range, skin tone and distinctive marks. No single first image overrides the other PRIMARY images. Use SUPPLEMENTARY references for compatible details; do not blend incompatible faces or mask designs. Preserve the recognizable mask design when that mask is worn, but render it anew with perspective, fabric folds and lighting appropriate to the scene. Different hoods, head coverings and exposed-hair states are alternatives: follow the current scene, never combine them into one impossible outfit. Keep identity stable while allowing natural changes in expression, gaze, head angle, hair arrangement, body pose, framing and illumination. Do not paste or trace the reference head or repeat its fixed expression and composition. Follow explicit scene instructions for clothing and whether the face is covered. Do not copy this identity onto other people.');
+    const hasPersonReferences = references.some(ref => ref.role !== 'style');
+    const subjectName=String(opts.faceLockTargetName || 'the intended main subject').slice(0,160);
+    const instructions = references.map((ref, i) => {
+      if(ref.role==='style')return `Reference image ${i + 1} is ONLY a visual style reference: use its rendering style, palette, lighting and texture. Do not copy its person's face, objects or composition unless requested.`;
+      const purpose=ref.role==='appearance'?'loose appearance guide':ref.primary!==false?'PRIMARY identity reference':'SUPPLEMENTARY detail reference';
+      return `Reference image ${i + 1}: ${purpose} for ${subjectName}.`;
+    });
+    if (hasPersonReferences && !appearanceOnly) instructions.push('All identity references show the SAME person in different views or states, not separate characters. The PRIMARY references jointly define the identity: use their shared facial structure, age range, skin tone and distinctive marks. No single first image overrides the other PRIMARY images. Use SUPPLEMENTARY references for compatible details; do not blend incompatible faces or mask designs. Preserve the recognizable mask design when that mask is worn, but render it anew with perspective, fabric folds and lighting appropriate to the scene. Different hoods, head coverings and exposed-hair states are alternatives: follow the current scene, never combine them into one impossible outfit. Keep identity stable while allowing natural changes in expression, gaze, head angle, hair arrangement, body pose, framing and illumination. Do not paste or trace the reference head or repeat its fixed expression and composition. Follow explicit scene instructions for clothing and whether the face is covered. Do not copy this identity onto other people.');
     if (appearance) instructions.push('Stable appearance of the referenced subject: ' + appearance);
-    if (references.some(r=>r.role==='identity')) instructions.push(naturalRules(p||blank()));
+    if (hasPersonReferences) instructions.push(appearanceOnly ? appearanceRules(p) : naturalRules(p||blank()));
     if (style) instructions.push('Preferred visual style: ' + style);
-    const text = [...instructions, config.oaiDefaultPositivePrompt || '', artist || '', prompt,
+    const content = hasPersonReferences && appearanceOnly
+      ? ['CURRENT SCENE:\n'+prompt,...instructions,config.oaiDefaultPositivePrompt,artist]
+      : [...instructions,config.oaiDefaultPositivePrompt,artist,prompt];
+    const text = [...content,
       config.oaiDefaultNegativePrompt ? 'Avoid: ' + config.oaiDefaultNegativePrompt : ''].filter(Boolean).join('\n\n');
     return { references, prompt: text, skipped };
   }
@@ -125,24 +140,30 @@ function createRocheReferenceEngine(bridge) {
     if(!Array.isArray(subjects)||!subjects.length||subjects.length>4)throw Error('只能为已确认的最多四位出镜人物使用参考图。');
     if(subjects.length===1){
       const s=subjects[0],result=plan(scene,{},'',{rocheReferenceProfile:{...s.profile,identityMode:'always'},faceLockTargetName:(s.sceneRole==='char'?'main character / ':s.sceneRole==='user'?'user / ':'')+(s.person.name||s.person.handle)});
-      result.references=result.references.map(r=>r.role==='identity'?{...r,subjectId:String(s.person.id),subjectName:s.person.name||s.person.handle}:r);return result;
+      result.references=result.references.map(r=>r.role!=='style'?{...r,subjectId:String(s.person.id),subjectName:s.person.name||s.person.handle}:r);return result;
     }
     const references=[],instructions=[];
+    const includesAppearance=subjects.some(({profile})=>profile.referenceMode==='appearance');
     for(const [index,subject] of subjects.entries()){
       const p=cleanProfile(subject.profile),name=subject.person.name||subject.person.handle||subject.person.id;
       if(!p.enabled||!p.identityImages.length)throw Error('有出镜人物未启用参考或没有人物图。');
       const indices=[...p.primaryIndices,...p.identityImages.map((_,i)=>i).filter(i=>!p.primaryIndices.includes(i))].slice(0,Math.floor(4/subjects.length));
+      const appearanceOnly=p.referenceMode==='appearance';
       const imageNumbers=[];
-      for(const i of indices){references.push({image:p.identityImages[i],role:'identity',primary:p.primaryIndices.includes(i),subjectId:String(subject.person.id),subjectName:name});imageNumbers.push(references.length);}
-      instructions.push(`PERSON ${index+1}: ${name}.${subject.sceneRole?' Scene role: '+(subject.sceneRole==='char'?'main character':'user')+'.':''} Reference images ${imageNumbers.join(', ')} belong ONLY to this person. Preserve this person's facial proportions, eye shape, nose, skin tone, age and individual features. ${p.appearance?'Appearance for this person only: '+p.appearance:''}`);
-      instructions.push('For PERSON '+(index+1)+' only: '+naturalRules(p));
+      for(const i of indices){references.push({image:p.identityImages[i],role:appearanceOnly?'appearance':'identity',primary:p.primaryIndices.includes(i),subjectId:String(subject.person.id),subjectName:name});imageNumbers.push(references.length);}
+      const guidance=appearanceOnly?'Use these photos as loose appearance guides.':"Preserve this person's facial proportions, eye shape, nose, skin tone, age and individual features.";
+      instructions.push(`PERSON ${index+1}: ${name}.${subject.sceneRole?' Scene role: '+(subject.sceneRole==='char'?'main character':'user')+'.':''} Reference images ${imageNumbers.join(', ')} belong ONLY to this person. ${guidance} ${p.appearance?'Appearance for this person only: '+p.appearance:''}`);
+      instructions.push('For PERSON '+(index+1)+' only: '+(appearanceOnly?appearanceRules(p):naturalRules(p)));
     }
     const style=cleanProfile(subjects[0].profile);
     if(style.styleImage){references.push({image:style.styleImage,role:'style'});instructions.push(`Reference image ${references.length} is style only. It adds no person to the shot.`);}
-    instructions.push((subjects.length===2?'These are TWO DIFFERENT people.':'These are distinct people with separately numbered references.')+' Never blend their faces, swap their identities, or apply one person\'s mask, hairstyle, facial structure or nationality-related appearance cues to another. Within each person\'s reference group the images show the same identity. Other people described in the current scene must remain present and visually distinct, without copying any reference identity. Render new poses and expressions for the scene; do not paste reference heads. Keep the user\'s own facial features instead of making them resemble another character.');
+    instructions.push(includesAppearance
+      ? 'Each numbered group of photos belongs to one person. Keep all people distinct and use each reference group only for its assigned person. Other people described in the scene remain in the shot with their own appearance.'
+      : (subjects.length===2?'These are TWO DIFFERENT people.':'These are distinct people with separately numbered references.')+' Never blend their faces, swap their identities, or apply one person\'s mask, hairstyle, facial structure or nationality-related appearance cues to another. Within each person\'s reference group the images show the same identity. Other people described in the current scene must remain present and visually distinct, without copying any reference identity. Render new poses and expressions for the scene; do not paste reference heads. Keep the user\'s own facial features instead of making them resemble another character.');
     instructions.push('Place all people in one consistent camera and perspective. Their relative apparent size must follow their body sizes, distance from the camera, posture and perspective in the CURRENT SCENE, not the different crops of their separate reference photos. Keep each head proportional to its own body; do not enlarge one person\'s head just because their reference is a close-up. Do not force heads to identical sizes or assume body size from gender.');
     if(style.stylePrompt)instructions.push('Visual style: '+style.stylePrompt);
-    return {references,prompt:instructions.join('\n\n')+'\n\nCURRENT SCENE:\n'+scene,skipped:false};
+    const currentScene='CURRENT SCENE:\n'+scene;
+    return {references,prompt:(includesAppearance?[currentScene,...instructions]:[...instructions,currentScene]).join('\n\n'),skipped:false};
   }
   function recordFor(config, opts, plan) {
     const record = { time: Date.now(), entity: opts.faceLockTargetName || '生图', count: plan.references.length,
@@ -423,11 +444,11 @@ function createRocheReferenceUI(engine, bridge) {
       editor.append(identities);
       const pairBox=editor.querySelector('#rr-user-settings');if(pairBox)editor.append(pairBox);
       const qualityBox=el('div',null,{class:'rr-slot'}),natural=el('select',null,{id:'rr-natural-mode','aria-label':'人物表现'});
-      natural.append(el('option','自然变化（推荐）',{value:'natural'}),el('option','更贴近参考长相',{value:'faithful'}));natural.value=draft.referenceMode;
+      natural.append(el('option','自然变化',{value:'natural'}),el('option','更贴近参考长相',{value:'faithful'}),el('option','只参考长相',{value:'appearance'}));natural.value=draft.referenceMode;
       natural.addEventListener('change',()=>{draft.referenceMode=natural.value;mark();});
       const height=el('input',null,{type:'number',inputmode:'numeric',min:'80',max:'250',step:'1',id:'rr-height',placeholder:'可选 · cm'});height.value=draft.heightCm||'';
       height.addEventListener('input',()=>{draft.heightCm=height.value?Number(height.value):0;mark();});
-      qualityBox.append(el('label','人物表现',{class:'rr-field',for:'rr-natural-mode'}),natural,el('label','身高',{class:'rr-field',for:'rr-height'}),height,el('p','只约束长相与合理体态；不会固定参考图的衣服、姿势和表情。身高仅作构图提示，不能保证比例。',{class:'rr-help'}));editor.append(qualityBox);
+      qualityBox.append(el('label','人物表现',{class:'rr-field',for:'rr-natural-mode'}),natural,el('p','「只参考长相」仍会提交人物图，表情、视线和角度优先跟随本轮场景。',{class:'rr-help'}),el('label','身高',{class:'rr-field',for:'rr-height'}),height,el('p','身高仅作构图提示。',{class:'rr-help'}));editor.append(qualityBox);
       const mode = el('select', null, { id: 'rr-mode' }); mode.append(el('option', '自动：场景明确有人物时补图', { value: 'auto' }), el('option', '始终使用人物图（已确认本角色的生成）', { value: 'always' })); mode.value = draft.identityMode;
       mode.addEventListener('change', () => { draft.identityMode = mode.value; mark(); }); editor.append(el('label', '人物图使用方式', { class: 'rr-field', for: 'rr-mode' }), mode);
       const more=el('details',null,{class:'rr-slot',id:'rr-more'});more.append(el('summary','外貌、画风与识别设置'));editor.append(more);more.append(editor.querySelector('label[for="rr-mode"]'),mode);
@@ -486,7 +507,10 @@ function createRocheReferenceUI(engine, bridge) {
         if(row.references||row.prompt){
           const details=el('details',null,{'data-rr-request-details':'true'});details.append(el('summary','查看本次提交的参考图和提示词'));
           details.append(el('p','以下是插件提交给接口的内容，可核对参考图和面罩、头发描述。接口返回成功不代表模型严格采用了每张图。内容仅留在本次页面内存中。',{class:'rr-help'}));
-          (row.references||[]).forEach((ref,index)=>{details.append(el('p','第 '+(index+1)+' 张 · '+(ref.subjectName?ref.subjectName+' · ':'')+(ref.role==='style'?'画风图':ref.primary?'主参考':'辅助参考')),el('img',null,{class:'rr-image',src:ref.image,alt:'本次提交的参考图 '+(index+1)}));});
+          (row.references||[]).forEach((ref,index)=>{
+            const label=ref.role==='style'?'画风图':ref.role==='appearance'?'外貌参考':ref.primary?'主参考':'辅助参考';
+            details.append(el('p','第 '+(index+1)+' 张 · '+(ref.subjectName?ref.subjectName+' · ':'')+label),el('img',null,{class:'rr-image',src:ref.image,alt:'本次提交的参考图 '+(index+1)}));
+          });
           details.append(el('p','实际提交的提示词',{class:'rr-field'}));const text=el('textarea',null,{readonly:'',rows:'6','aria-label':'实际提交的提示词'});text.value=row.prompt||'';details.append(text);item.append(details);
         }
         logs.append(item);
@@ -1079,6 +1103,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     if(pending.has(signature)) return (await pending.get(signature)).clone();
     const primaryCount=plan.references.filter(r=>r.role==='identity'&&r.primary).length;
     const record={time:Date.now(),entity:sceneOnly?'当前场景':subjects.map(s=>s.person.name||s.person.handle).join(' + '),count:plan.references.length,mode:sceneOnly?'无人物参考':info.context?.paired?(subjects.length===2?'双人分别参考':info.context.otherPeople?'其他人物同场，仅附已绑定人物参考':String(person.id)!==String(info.context.anchorPerson.id)?'user 单人参考':'角色单人参考'):`锁脸多图（主参考 ${primaryCount} 张）`,source:info.context?.source||(nativeAnchorFallback?'原生锁脸图片及角色绑定；来源未确认，只使用原生绑定角色，未追加 user':'原生锁脸图片及角色绑定'),state:'running',message:(info.context?.decision?info.context.decision+'。':'')+'已准备本次图片请求……',presetLabel:subjects.map(s=>(s.person.name||s.person.handle)+'：'+(presetLabel?.(s.profile)||'自定义参考设置')).join('；'),references:plan.references.map(ref=>({...ref})),prompt:plan.prompt};
+    if(plan.references.some(r=>r.role==='appearance'))record.mode=plan.references.some(r=>r.role==='identity')?'分人物使用外貌和身份参考':'只参考长相';
     if(style?.prompt)record.photoStyle=style.label;
     engine.report(record);
     const task=(async()=>{
@@ -1585,7 +1610,7 @@ function createReferenceAlbum({store,enabled}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.1';
+  const ID='roche-reference-plus', VERSION='0.7.2';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
