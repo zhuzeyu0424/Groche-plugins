@@ -1,7 +1,7 @@
 {
   "id": "roche-reference-plus",
   "name": "锁脸多图参考",
-  "version": "0.7.1",
-  "description": "线上私聊和群聊按上下文识别出镜人物，分别使用身份参考和内置拍法。",
-  "entry": "releases/0.7.1/roche-reference-plus.js"
+  "version": "0.7.2",
+  "description": "按画面匹配人物参考，支持只参考长相，让表情和角度随场景变化。",
+  "entry": "releases/0.7.2/roche-reference-plus.js"
 }
