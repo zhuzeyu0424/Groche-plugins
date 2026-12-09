@@ -1,0 +1,7 @@
+{
+  "id": "roche-reference-plus",
+  "name": "锁脸多图参考",
+  "version": "0.7.2",
+  "description": "按画面匹配人物参考，支持只参考长相，让表情和角度随场景变化。",
+  "entry": "roche-reference-plus.js"
+}
