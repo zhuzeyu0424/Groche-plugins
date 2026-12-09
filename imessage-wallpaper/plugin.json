@@ -1,7 +1,7 @@
 {
   "id": "roche-imessage-voice-motion",
-  "name": "iMessage 全段语音波纹",
-  "version": "0.2.0",
-  "description": "让 iMessage 美化随壁纸亮度切换浅深配色，并让整段语音波纹跟随播放状态。",
-  "entry": "releases/0.2.0/plugin.js"
+  "name": "iMessage 壁纸毛玻璃与语音波纹",
+  "version": "0.3.0",
+  "description": "从聊天壁纸生成局部模糊纹理，用于 Char 气泡和顶底栏控件，同时保留全段语音波纹。",
+  "entry": "releases/0.3.0/plugin.js"
 }
