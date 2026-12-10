@@ -1,8 +1,8 @@
 {
   "id": "roche-imessage-voice-motion",
   "name": "iMessage 稳定壁纸毛玻璃与全段语音",
-  "version": "0.4.1",
-  "description": "让消息穿过通透的底栏渐隐，整张壁纸共享稳定色调，支持 Char 气泡、左右引用与全段语音。",
-  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.1/plugin.js",
-  "hash": "e605ac12e4e787d20adab6d2d155d1405abf77a20eaa13b9eea4ee46bafaa00d"
+  "version": "0.4.2",
+  "description": "修复底栏跳到屏幕顶部和消息区被裁掉，保留通透底部渐隐与稳定壁纸取色。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.2/plugin.js",
+  "hash": "9c662003bc73a555f5aa5c9ec8b93a970740003f09b9138928589ec915dc72e7"
 }
