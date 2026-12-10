@@ -1,11 +1,13 @@
-# 锁脸多图参考 0.7.5
+# 锁脸多图参考 0.7.6
 
-[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.5)
+[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.6)
 
-线上生图补充了人物匹配。画面正文可能只写“两个人”，实际姓名则放在本轮镜头信息里。插件会核对镜头信息的人物、场景人数及明确出镜要求，并据此附上对应参考图。
+线上私聊明确请求单人照片时，插件可以用这轮的拍照对象补足人物姓名。例如用户说「拍一张你现在的照片给我」，即使模型只写了「一个戴面罩的男人」，插件也可以从该私聊确认角色，并为已启用的外貌参考附图。「拍张我的照片」使用当前聊天选择的人设。
 
-关掉 Roche 的原生锁脸后，想继续提交已保存的人物图，可以在该人物或人设的「多图参考」中启用参考设置，选「人物表现 → 只参考长相」并保存。生成记录会提示哪些人物因为关闭锁脸而跳过了参考。遇到尚未适配的生图接口，仍可按文字继续生成。
+场景已写明人物时沿用场景信息。多人场景保留原有的出镜人物核对。没有明确出镜者时可按场景文字生成。
 
-保留 0.7.4 的部位参考、双人参考板和分阶段生成记录。已使用模拟生图接口核对请求内容，实际呈现以使用的模型为准。
+关闭原生锁脸后，参考图仍由「启用这套参考设置 → 人物表现 → 只参考长相」控制。兼容接口与已保存的参考图继续沿用。
 
-[0.7.4 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.4/plugin.json)
+已用隔离 WebKit 和模拟生图接口验证线上私聊的附图请求。实际图片由你所用的模型生成。
+
+[0.7.5 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.5/plugin.json)
