@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.8 */
+/* Roche reference enhancement 0.7.9 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -667,7 +667,7 @@ function referenceExplicitParts(scene){
   const text=String(scene||'');
   if(/\b(?:group|together|two people|both|and the other person)\b|两人|双人|合照/i.test(text))return [];
   const crops={
-    hands:/\b(?:hands?[- ]only|only (?:the |his |her |their )?hands? (?:are |is )?(?:visible|in view)|close[- ]up of (?:[\w’']+ )?(?:his |her |their |the )?hands?)\b|只(?:拍|露)(?:出)?手|手部特写/i,
+    hands:/\b(?:hands?[- ]only|only (?:the |his |her |their )?hands? (?:are |is )?(?:visible|in view)|close[-–— ]up of (?:[\w’'-]+['’]s |his |her |their |the |an? )?(?:(?:left|right|large|small|male|female|bare|gloved|tattooed|scarred|calloused|open|clenched) ){0,5}hands?)\b|只(?:拍|露)(?:出)?手|手部特写/i,
     eyes:/\b(?:eyes[- ]only|only (?:his |her |their |the )?eyes (?:are )?(?:visible|in view)|close[- ]up of (?:[\w’']+ )?(?:his |her |their |the )?eyes)\b|只(?:拍|露)(?:出)?眼睛|眼部特写/i,
     tattoo:/\b(?:tattoo[- ]only|close[- ]up of (?:[\w’']+ )?(?:his |her |their |the )?tattoo)\b|只拍纹身|纹身特写/i,
     mask:/\b(?:mask[- ]only|close[- ]up of (?:his |her |their |the |a |an )?(?:mask|balaclava))\b|只拍面罩|面罩特写/i
@@ -882,9 +882,7 @@ function createReferenceResultTransport({fetchBase,mode=()=> 'embedded',notify=(
     else body={...body,response_format:'b64_json'};
     const packedBody=body instanceof FormData?body:JSON.stringify(body);let outgoing=packedBody;
     if(envelope){
-      const packed=new Request('https://roche.local/pack',{method:'POST',body:packedBody});
-      const inner=new Headers(envelope.headers);inner.delete('content-length');inner.set('content-type',body instanceof FormData?packed.headers.get('content-type'):'application/json');
-      outgoing=JSON.stringify({...envelope,headers:Object.fromEntries(inner),body:encode(await packed.arrayBuffer()),bodyEncoding:'base64'});
+      outgoing=await packReferenceImageProxy(envelope,packedBody);
     }else{headers.delete('content-length');headers.delete('content-type');if(!(body instanceof FormData))headers.set('content-type','application/json');}
     return {input:req?new Request(req,{...init,body:outgoing,headers}):input,init:req?undefined:{...init,body:outgoing,headers},url,headers,envelope};
   }
@@ -988,6 +986,23 @@ function applyReferencePhotoStyle(prompt, style, usesIdentity) {
   return [prompt, framing, identity].filter(Boolean).join('\n\n');
 }
 
+async function packReferenceImageProxy(envelope,body){
+  const entries=Array.isArray(envelope.headers)?envelope.headers:Object.entries(envelope.headers||{});
+  const contentTypeKey=entries.find(([name])=>name.toLowerCase()==='content-type')?.[0]||'Content-Type';
+  const headers=Object.fromEntries(entries.filter(([name])=>!['content-type','content-length'].includes(name.toLowerCase())));
+  // Keep Roche's original proxy header spelling and send JSON as native text.
+  if(typeof body==='string'){
+    headers[contentTypeKey]='application/json';
+    return JSON.stringify({...envelope,headers,body,bodyEncoding:'text'});
+  }
+  const request=new Request('https://roche.local/form-data',{method:'POST',body});
+  headers[contentTypeKey]=request.headers.get('content-type');
+  const bytes=new Uint8Array(await request.arrayBuffer());
+  let binary='';
+  for(let offset=0;offset<bytes.length;offset+=32768)binary+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
+  return JSON.stringify({...envelope,headers,body:btoa(binary),bodyEncoding:'base64'});
+}
+
 async function referenceImageRequest(input,init){
   const req=input instanceof Request?input:null;
   if(String(init?.method||req?.method||'GET').toUpperCase()!=='POST')return false;
@@ -1001,7 +1016,6 @@ async function referenceImageRequest(input,init){
 function createReferenceNetwork({profiles, native, engine, field, toast, fetchBase, presetLabel,offlineCheck,album,annotateGroup,protect=()=>false,resolveContext,photoStyle,boardMode,makeBoard,observeDelivery}) {
   let active = true;
   const pending = new Map();
-  const encode = buffer => { const bytes = new Uint8Array(buffer); let text = ''; for (let n=0;n<bytes.length;n+=32768) text += String.fromCharCode(...bytes.subarray(n,n+32768)); return btoa(text); };
   const decode = text => Uint8Array.from(atob(text), c=>c.charCodeAt(0));
   const digest = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
   function failure(message) { toast(message); return new Response(JSON.stringify({error:{message:'[多图参考插件] '+message}}), {status:403,headers:{'Content-Type':'application/json','x-roche-reference-error':'true'}}); }
@@ -1018,7 +1032,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     if (typeof data!=='object') return false;
     return ['b64_json','b64','base64','image_base64','image','url','image_url','imageUrl','output_url','data','images','output','result','results','candidates','content','parts','inlineData','inline_data'].some(k=>hasImage(data[k],depth+1));
   }
-  const responseHelp={400:'接口拒绝了请求参数',401:'接口认证失败',403:'接口拒绝请求',404:'接口或模型不可用',413:'参考图超过接口大小限制',429:'请求频率或额度受限'};
+  const responseHelp={400:'接口拒绝了请求参数',401:'生图接口认证失败，请检查生图配置的接口地址和 API Key',403:'接口拒绝请求',404:'接口或模型不可用',413:'参考图超过接口大小限制',429:'请求频率或额度受限'};
   function responseError(response){
     const code=response.status;
     if(response.headers.get('x-ai-proxy-error')==='true'&&response.ok)return '生图代理报告错误（HTTP '+code+'）';
@@ -1117,12 +1131,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     const headers=new Headers(info.headers);
     headers.delete('content-length');
     if(info.envelope){
-      const inner=new Headers(info.envelope.headers);
-      const packed=new Request('https://roche.local/photo-style',{method:'POST',body:outgoing});
-      inner.delete('content-length');
-      inner.set('content-type',form?packed.headers.get('content-type'):'application/json');
-      const bytes=await packed.arrayBuffer();
-      outgoing=JSON.stringify({...info.envelope,headers:Object.fromEntries(inner),body:encode(bytes),bodyEncoding:'base64'});
+      outgoing=await packReferenceImageProxy(info.envelope,outgoing);
       headers.set('content-type','application/json');
     }else if(form)headers.delete('content-type');
     else headers.set('content-type','application/json');
@@ -1271,9 +1280,11 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         engine.plan(scenePrompt,{},'',{cue:subjects[0]?.cue,rocheReferenceProfile:{...profile,identityMode:'always'},faceLockTargetName:person.handle||person.name});}
     catch{return blocked('人物参考设置无法读取，请重新保存双方的参考设置。',prompt);}
     let decision=info.context?.decision||'';
-    if(!sceneOnly&&!plan.references.length&&subjects.some(subject=>subject.cue)){
+    const noMatchingPartImages=!sceneOnly&&!plan.references.length&&subjects.some(subject=>subject.cue);
+    const useAppearanceText=noMatchingPartImages&&subjects.some(subject=>subject.profile.appearance?.trim());
+    if(noMatchingPartImages){
       sceneOnly=true;
-      decision='已确认出镜人物，但当前可见部位没有对应参考图，按场景文字生成';
+      decision=useAppearanceText?'已保留场景和人物外貌描述，本次提交文字生图':'已确认出镜人物，本次按场景描述提交文字生图';
     }
     if(!plan.references.length&&!sceneOnly)return failure('此角色的参考图为空，已停止生成。');
     const style=selectedStyle(info.context||requestContext);
@@ -1299,6 +1310,10 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     const primaryCount=plan.references.filter(r=>r.role==='identity'&&r.primary).length;
     const decisionPrefix=decision?decision+'。':'';
     const record={time:Date.now(),entity:sceneOnly?'当前场景':subjects.map(s=>s.person.name||s.person.handle).join(' + '),count:attachments.length,mode:sceneOnly?'无人物参考':info.context?.paired?(subjects.length===2?'双人分别参考':info.context.otherPeople?'其他人物同场，仅附已绑定人物参考':String(person.id)!==String(info.context.anchorPerson.id)?'user 单人参考':'角色单人参考'):`锁脸多图（主参考 ${primaryCount} 张）`,source:info.context?.source||(nativeAnchorFallback?'原生锁脸图片及角色绑定；来源未确认，只使用原生绑定角色，未追加 user':'原生锁脸图片及角色绑定'),state:'running',stage:'preparing',job:(info.context||requestContext)?.job,message:decisionPrefix+'正在准备图片请求。',presetLabel:subjects.map(s=>(s.person.name||s.person.handle)+'：'+(presetLabel?.(s.profile)||'自定义参考设置')).join('；'),references:attachments.map(ref=>({...ref})),prompt:plan.prompt};
+    if(noMatchingPartImages){
+      record.entity=subjects.map(s=>s.person.name||s.person.handle).join(' + ');
+      if(useAppearanceText)record.mode='文字生图（含外貌描述）';
+    }
     if(plan.references.some(r=>r.role==='appearance'))record.mode=plan.references.some(r=>r.role==='identity')?'分人物使用外貌和身份参考':'只参考长相';
     else if(plan.references.some(r=>r.role==='detail')&&!plan.references.some(r=>r.role==='identity'))record.mode='可见部位参考';
     else if(plan.references.length&&plan.references.every(r=>r.role==='style'))record.mode='仅画风参考';
@@ -1316,9 +1331,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         }
         let requestBody=sceneOnly?JSON.stringify(sceneData):body,headers=info.headers;
         if(info.envelope){
-          const packed=new Request('https://roche.local/form-data',{method:'POST',body:requestBody});
-          const proxyHeaders=new Headers(info.envelope.headers);proxyHeaders.set('content-type',sceneOnly?'application/json':packed.headers.get('content-type'));
-          requestBody=JSON.stringify({...info.envelope,headers:Object.fromEntries(proxyHeaders),body:encode(await packed.arrayBuffer()),bodyEncoding:'base64'});
+          requestBody=await packReferenceImageProxy(info.envelope,requestBody);
         }else{headers.delete('content-type');headers.delete('content-length');if(sceneOnly)headers.set('content-type','application/json');}
         if(!active)throw Error('inactive');
         const signal=init?.signal||info.req?.signal;if(signal?.aborted)throw new DOMException('Aborted','AbortError');
@@ -1987,7 +2000,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.8';
+  const ID='roche-reference-plus', VERSION='0.7.9';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
