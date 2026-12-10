@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.7 */
+/* Roche reference enhancement 0.7.8 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -1608,13 +1608,13 @@ function resolveScopedReference(store,hit,profiles){
   }
   const fits=cast=>cast.length&&!count.conflict&&(count.count==null||cast.length===count.count)&&named.every(person=>cast.includes(person));
   const marked=resolveLabels(parsed.labels);
-  if(onlineChat&&!duplicate&&!excludesPerson){
-    if(fits(marked))targets=marked;
+  if(!duplicate&&!excludesPerson){
+    if(onlineChat&&fits(marked))targets=marked;
     if(!parsed.labels.length&&sceneData.shot){
       const shotCast=resolveLabels(sceneData.shot.people.map(person=>person.name));
       if(fits(shotCast)&&(!named.length||count.count===shotCast.length)&&!shotCast.some(onlyMentionedOffCamera))targets=shotCast;
     }
-    if(!targets.length&&!parsed.labels.some(label=>/^none$/i.test(label))){
+    if(onlineChat&&!targets.length&&!parsed.labels.some(label=>/^none$/i.test(label))){
       const singlePerson=!count.conflict&&(count.count===1||count.count==null&&
         /\b(?:solo|portrait|(?:a|an) (?:[a-z-]+ ){0,4}(?:man|woman|person))\b|单人|独照|人像/i.test(visible)&&
         !/\b(?:group|couple|together|and another|other (?:people|men|women|person))\b|双人|合照|多人/i.test(visible));
@@ -1987,7 +1987,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.7';
+  const ID='roche-reference-plus', VERSION='0.7.8';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
@@ -2160,7 +2160,8 @@ function createReferenceDelivery({store,report}){
     }return null;
   }
   function noteAlbumGenerate(event){
-    if(!runtime||!event.isTrusted||!(event.target instanceof Element))return;
+    // A customized toolbar can forward a click to Roche's own photo control.
+    if(!runtime||!(event.target instanceof Element))return;
     const target=event.target.closest('button, .cursor-pointer');
     if(!target||target.disabled||![...target.querySelectorAll('.material-symbols-outlined')]
       .some(icon=>['refresh','magic_button'].includes(icon.textContent.trim())))return;
