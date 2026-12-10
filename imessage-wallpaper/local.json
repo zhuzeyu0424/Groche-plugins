@@ -1,0 +1,8 @@
+{
+  "id": "roche-imessage-voice-motion",
+  "name": "iMessage 壁纸局部取色与全段语音",
+  "version": "0.4.0",
+  "description": "让 Char 气泡、左右引用和胶囊根据局部模糊壁纸取色，保留独立日夜和全段语音。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.0/plugin.js",
+  "hash": "722bd71e2f728644af8a3b621f0deb4e014e83cd9eea0a10985d11638093dc55"
+}
