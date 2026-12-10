@@ -1,7 +1,7 @@
 {
   "id": "roche-reference-plus",
   "name": "锁脸多图参考",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "按出镜人物和可见部位匹配参考，支持双人参考板和分阶段的生成记录。",
-  "entry": "releases/0.7.4/roche-reference-plus.js"
+  "entry": "releases/0.7.5/roche-reference-plus.js"
 }
