@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.5 */
+/* Roche reference enhancement 0.7.6 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -1493,11 +1493,12 @@ function onlineReferenceHint(store,context,profiles){
   const chatId=String(context?.conversationId||'');
   if(!chatId||chatId.startsWith('offline_')||/offline/i.test(String(context.source||'')))return '';
   const chat=store.conversations?.find(item=>String(item.id)===chatId);
-  const participants=new Set([context.contact?.id,context.userPersona?.id,chat?.contactId,
+  const personaId=context.userPersona?.id||(chat&&referencePersonaForChat(store,chat)?.id);
+  const participants=new Set([context.contact?.id,personaId,chat?.contactId,
     ...(chat?.members||[]).map(member=>typeof member==='object'?member?.id:member)].filter(Boolean).map(String));
   const recent=[...(store.messages?.[chatId]||[]).slice(-18).filter(row=>row.type==='text').map(row=>String(row.text||'').slice(0,700)),
     String(context.latestUserMessage||'').slice(0,700)].join('\n').normalize('NFKC');
-  const people=[...(store.contacts||[]),...(store.personas||[]).filter(person=>String(person.id)===String(context.userPersona?.id))];
+  const people=[...(store.contacts||[]),...(store.personas||[]).filter(person=>String(person.id)===String(personaId))];
   const names=people.filter(person=>profiles[String(person.id)]?.enabled||nativeReferenceProfile(store,person))
     .filter(person=>participants.has(String(person.id))||referenceNameMentions(recent,referenceNames(person,profiles).filter(name=>name.length>=2)).length)
     .slice(0,18)
@@ -1508,17 +1509,32 @@ function onlineReferenceHint(store,context,profiles){
   return names.length?referenceOnlineCastInstruction(names):'';
 }
 
-function recentPhotoSubjects(store,hit,findSubjects,count){
-  if(!count||count>4||!hit.row?.id)return [];
-  const rows=store.messages?.[hit.chatId]||[];
+function photoRequestPronoun(text){
+  if(/别拍|不要|不用|合影|合照|一起|和我|跟我|和你|跟你|\b(?:do not|don't|together|both|our|group)\b/i.test(text))return '';
+  const chinese=text.match(/^(?:(?:给我|能不能|可以|请|能|想看)\s*)?(?:拍|发|给我看|想看|看看|来)(?:给我)?\s*(?:一?\s*[张个幅])?\s*([你妳我])(?:现在|此刻|今天|本人|自己)?的(?:照片|自拍(?:照)?|近照|正脸照|半身照|全身照)/)
+    ||text.match(/^(?:请|给我)?拍(?:一张|一下)?([你妳我])(?:本人|自己)?(?:吧|呀|啊|嘛)?[。！？.!?\s]*$/);
+  if(chinese)return chinese[1]==='我'?'me':'you';
+  return text.match(/\b(?:photo|pic(?:ture)?|portrait|selfie) of (you|me)\b/i)?.[1].toLowerCase()||'';
+}
+
+function recentPhotoSubjects(store,hit,findSubjects,count,singlePerson){
+  if(count===0||count>4||!hit.row?.id)return [];
+  const rows=store.messages?.[hit.bucketId]||[];
   const at=rows.findIndex(row=>row.id===hit.row.id);
   if(at<1)return [];
   const recent=rows.slice(Math.max(0,at-10),at).filter(row=>row.type==='text'&&Number(hit.row.timestamp)-Number(row.timestamp)<15*60*1000);
   const request=recent.findLast(row=>row.isMe===true);
   const requestText=String(request?.text||'').trim();
-  if(!/拍|合照|照片|\b(?:photo|pic(?:ture)?|snap|selfie)\b/i.test(requestText))return [];
+  if(!/拍|合照|照片|自拍|近照|正脸照|半身照|全身照|\b(?:photo|pic(?:ture)?|snap|selfie|portrait)\b/i.test(requestText))return [];
   const asked=findSubjects(requestText);
-  if(asked.length)return asked.length===count?asked:[];
+  if(asked.length)return asked.length===(count??(singlePerson?1:null))?asked:[];
+  if(singlePerson&&hit.chat&&!referenceGroup(hit.chat)){
+    const pronoun=photoRequestPronoun(requestText);
+    const subject=pronoun==='you'?(store.contacts||[]).find(p=>String(p.id)===String(hit.chat.contactId||hit.chat.id)):
+      pronoun==='me'?referencePersonaForChat(store,hit.chat):null;
+    if(subject)return [subject];
+  }
+  if(!count)return [];
   // Resolve an omitted object or a pronoun only from a nearby clear list.
   if(!/他们|她们|那[两三四]个|\b(?:them|those (?:two|three|four))\b|^(?:偷偷|悄悄)?拍(?:一张|一下)?[！!。.]?$/i.test(requestText))return [];
   const before=recent.slice(0,recent.indexOf(request)).reverse();
@@ -1543,7 +1559,7 @@ function resolveScopedReference(store,hit,profiles){
     let visible=String(text).normalize('NFKC');
     for(const name of roster){
     const n=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    visible=visible.replace(new RegExp("(?:taken|shot|photographed) by "+n+"(?=$|[^a-z0-9])|"+n+"(?:['’]s)? (?:POV|point of view|behind the camera)|(?:由|让)\\s*"+n+"\\s*(?:拍摄|拍照)",'gi'),' ')
+      visible=visible.replace(new RegExp("(?:taken|shot|photographed) by "+n+"(?=$|[^a-z0-9])|"+n+"(?:['’]s)? (?:is )?(?:POV|point of view|behind the camera)|(?:由|让)\\s*"+n+"\\s*(?:拍摄|拍照)",'gi'),' ')
       .replace(new RegExp("(^|[^a-z0-9])"+n+"(?=\\s+(?:sends?|shares?|posts?)\\s+(?:a|the)\\s+(?:photo|picture|portrait)|\\s*(?:发|发送|分享)(?:给我|了|一张|张))",'gi'),'$1')
       .replace(new RegExp("(^|[^a-z0-9])"+n+"(?=\\s+(?:(?:takes?|snaps?|captures?)\\s+(?:(?:a|the|this)\\s+)?(?:(?:candid|quick|phone|handheld)\\s+){0,3}(?:photos?|pictures?|shots?)|photographs)\\b)",'gi'),'$1')
       .replace(new RegExp("(?:without|except|not including) "+n+"(?=$|[^a-z0-9])|"+n+" (?:is not visible|is absent|off.screen)|(?:没有|不含|不包括)\\s*"+n,'gi'),' ')
@@ -1560,6 +1576,7 @@ function resolveScopedReference(store,hit,profiles){
   }
   const visible=visibleText(scene);
   const {targets:named,duplicate}=matchesIn(visible);
+  const onlyMentionedOffCamera=person=>!named.includes(person)&&referenceNameMentions(scene.normalize('NFKC'),names(person)).length>0;
   let targets=[...named];
   const excludesPerson=/\b(no people|no person|no humans|without people|empty scene|landscape only)\b|无人|没有人物|纯风景/i.test(scene);
   const count=referenceScenePeopleCount(scene);
@@ -1576,14 +1593,16 @@ function resolveScopedReference(store,hit,profiles){
     if(fits(marked))targets=marked;
     if(!parsed.labels.length&&sceneData.shot){
       const shotCast=resolveLabels(sceneData.shot.people.map(person=>person.name));
-      const cameraOnly=person=>!named.includes(person)&&referenceNameMentions(scene.normalize('NFKC'),names(person)).length>0;
-      if(fits(shotCast)&&(!named.length||count.count===shotCast.length)&&!shotCast.some(cameraOnly))targets=shotCast;
+      if(fits(shotCast)&&(!named.length||count.count===shotCast.length)&&!shotCast.some(onlyMentionedOffCamera))targets=shotCast;
     }
     if(!targets.length&&!parsed.labels.some(label=>/^none$/i.test(label))){
+      const singlePerson=!count.conflict&&(count.count===1||count.count==null&&
+        /\b(?:solo|portrait|(?:a|an) (?:[a-z-]+ ){0,4}(?:man|woman|person))\b|单人|独照|人像/i.test(visible)&&
+        !/\b(?:group|couple|together|and another|other (?:people|men|women|person))\b|双人|合照|多人/i.test(visible));
       targets=recentPhotoSubjects(store,hit,text=>{
         const match=matchesIn(visibleText(text));
         return match.duplicate?[]:match.targets;
-      },count.count);
+      },count.count,singlePerson).filter(person=>!onlyMentionedOffCamera(person));
     }
   }
   const selfie=/\bselfie\b|自拍/i.test(visible)&&!(/\b(selfie of|group selfie|with friends)\b|合照|合影/i.test(visible)||count.count>1);
@@ -1949,7 +1968,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.5';
+  const ID='roche-reference-plus', VERSION='0.7.6';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
