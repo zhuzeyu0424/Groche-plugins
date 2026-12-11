@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.10 */
+/* Roche reference enhancement 0.7.11 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -93,6 +93,7 @@ function createRocheReferenceEngine(bridge) {
     return [
       'Use the attached photographs as loose guides to recognizable features such as face shape, complexion and distinctive marks. Draw the face afresh at the angle, distance and scale of the current shot.',
       'Use the current scene for expression, gaze, head angle, pose, clothing and lighting. Where the scene leaves these open, choose a gaze and a brief facial reaction appropriate to the action. Keep candid or partially hidden faces when the scene calls for them.',
+      'Headwear and hair visibility follow the scene. Where hair is exposed, use the images that actually show the subject’s hair and forehead. A covering in another reference is an alternative styling of the same person.',
       p.heightCm?'Approximate subject height: '+p.heightCm+' cm.':''
     ].filter(Boolean).join(' ');
   }
@@ -105,8 +106,13 @@ function createRocheReferenceEngine(bridge) {
     const portraits=(face?(prioritize||parts.length?primary:indices):[]).map(i=>({
       image:profile.identityImages[i],role:profile.referenceMode==='appearance'?'appearance':'identity',primary:profile.primaryIndices.includes(i)
     }));
-    const details=parts.filter(part=>profile.detailImages[part]).map(part=>({image:profile.detailImages[part],role:'detail',part}));
-    const selection=details.length&&portraits.length?[portraits[0],...details,...portraits.slice(1)]:[...portraits,...details];
+    let details=parts.filter(part=>profile.detailImages[part]).map(part=>({image:profile.detailImages[part],role:'detail',part}));
+    const hair=details.find(ref=>ref.part==='hair');
+    if(hair)details=[hair,...details.filter(ref=>ref!==hair)];
+    // Visible hair needs either its own reference or a second portrait when the
+    // first portrait may be a full hood. Keep small accessory details after it.
+    const leadingPortraits=parts.includes('hair')&&!hair?2:1;
+    const selection=[...portraits.slice(0,leadingPortraits),...details,...portraits.slice(leadingPortraits)];
     return selection.slice(0,limit);
   }
   function detailRule(part){
@@ -551,10 +557,13 @@ function createRocheReferenceUI(engine, bridge) {
     const copyText=el('textarea',null,{readonly:'',rows:'7','aria-label':'可手动复制的检查结果',id:'rr-copy-text',style:'user-select:text;-webkit-user-select:text;touch-action:auto'});copyText.hidden=true;
     function selectCheckText(){copyText.focus();copyText.select();copyText.setSelectionRange(0,copyText.value.length);}
     const selectCopy=button('全选检查文字',selectCheckText,{id:'rr-select-check-text'});selectCopy.hidden=true;
-    logsBox.append(el('summary', '最近生成状态／线下生图检查'),el('p','线下正常聊一轮后，在这里看「线下触发检查」。它只检查当前页面经过的请求和回复，不额外调用模型。本机保留最近 12 条检查摘要，最长 7 天；不保存图片副本。',{class:'rr-help'}),button('复制生成与检查记录',async()=>{
+    function requestSummary(row){
+      return [Number.isInteger(row.sentCount)?'请求图片 '+row.sentCount+' 张':'',row.referenceCount?'参考板含 '+row.referenceCount+' 张素材':'',row.imageField?'上传字段 '+row.imageField:'',row.httpStatus?'HTTP '+row.httpStatus:''].filter(Boolean).join(' · ');
+    }
+    logsBox.append(el('summary', '生成记录'),el('p','查看线上聊天、相册、线下生图和线下触发检查。本机保留最近 12 条摘要，最长 7 天。',{class:'rr-help'}),button('复制生成与检查记录',async()=>{
       const rows=engine.history;
       if(!rows.length){copyText.hidden=true;selectCopy.hidden=true;copyText.value='';copyHint.textContent='暂时没有生成或检查记录，暂无内容可复制。';return;}
-      const text=rows.map(row=>[new Date(row.time).toLocaleString()+' · '+(row.mode||'生成记录'),row.state==='blocked'?'已暂停，未提交':row.state==='running'?'进行中':row.state==='done'?'完成':'失败或未完成',row.presetLabel?'本次配置：'+row.presetLabel:'',Number.isFinite(row.count)?'参考图：'+row.count+' 张':'',row.message].filter(Boolean).join('\n')).join('\n\n');
+      const text=rows.map(row=>[new Date(row.time).toLocaleString()+' · '+(row.entity||'')+' · '+(row.mode||'生成记录'),row.state==='blocked'?'已暂停，未提交':row.state==='running'?'进行中':row.state==='done'?'完成':'失败或未完成',row.presetLabel?'本次配置：'+row.presetLabel:'',requestSummary(row),row.source?'角色确认依据：'+row.source:'',row.message].filter(Boolean).join('\n')).join('\n\n');
       copyText.value=text;copyText.hidden=false;selectCopy.hidden=false;
       copyHint.textContent='检查文字已显示在下方，可长按文字选择并复制。';
       // Call during the click gesture; the visible readonly field also works without clipboard permission.
@@ -569,10 +578,10 @@ function createRocheReferenceUI(engine, bridge) {
         const status=row.kind==='offline-check'?(row.state==='running'?'检查中':row.state==='done'?'检查完成':'检查未完成'):
           stages[row.stage]||(row.state==='blocked'?'已暂停，未提交':row.state==='running'?'生成中':row.state==='done'?'完成':'失败或未完成');
         item.append(el('p',new Date(row.time).toLocaleString()+' · '+row.entity+' · '+row.mode+' · '+status));
-        const requestInfo=[Number.isInteger(row.sentCount)?'请求图片 '+row.sentCount+' 张':'',row.referenceCount?'参考板含 '+row.referenceCount+' 张素材':'',row.httpStatus?'HTTP '+row.httpStatus:''].filter(Boolean).join(' · ');
+        const requestInfo=requestSummary(row);
         if(requestInfo)item.append(el('p',requestInfo));
         if(row.presetLabel)item.append(el('p','本次配置：'+row.presetLabel));
-        if(row.photoStyle)item.append(el('p','线上拍法：'+row.photoStyle));
+        if(row.photoStyle)item.append(el('p','拍法：'+row.photoStyle));
         if(row.source)item.append(el('p','角色确认依据：'+row.source));
         item.append(el('p',row.message+(row.skipped?' 本场景跳过了人物参考。':''),{style:'white-space:pre-wrap'}));
         if(row.references||row.prompt){
@@ -612,7 +621,7 @@ const referenceCastInstruction = `[ROCHE_REFERENCE_CAST_V1]
 只允许这些写法：[[RR:char]]、[[RR:user]]、[[RR:char,user]]、[[RR:char,other]]、[[RR:user,other]]、[[RR:char,user,other]]、[[RR:other]]、[[RR:none]]。无人风景/物品用 none。多人不等于 user 在场，不能凭 1boy/1girl 或两个人就添加 user。
 图片描述仍按原生要求用英文。自动在对应人物描写前用 main character 或 user 指明谁是谁；其他人物用自己的名字/特征。保留原生 [图片] 标签，元信息与描述放同一行，普通剧情正文不显示元信息。不要让用户手填这些内容。`;
 
-const referenceShotInstruction = '保留剧情要求的镜头。分别写清每位出镜者的动作、头朝哪、看着什么和当时的表情，跟随剧情。脸部或眉眼可见时才描述其神情。可在图片指令同一行现有出镜标记后附 [[RR-SHOT:{"view":"external","people":[{"name":"实际姓名或线下 char/user","head":"turns toward the window","gaze":"looks at the cup","expression":"small amused smile","parts":["scene","mask"]}]}]]。视角可用 external、pov、selfie、mirror。普通人物画面保留 scene，戴面罩或在镜中自拍也照此填写。眼睛、面罩、发型、体态、手、纹身或穿着需要参考时，可在 scene 后加 eyes、mask、hair、body、hands、tattoo、clothes。明确裁切为局部时才单列部位，例如只露手用 hands，面部特写用 face。摄影者未入镜时不列入 people。此标记只写在图片指令。';
+const referenceShotInstruction = '保留剧情要求的镜头。分别写清每位出镜者的动作、头朝哪、看着什么和当时的表情，跟随剧情。脸部或眉眼可见时才描述其神情。可在图片指令同一行现有出镜标记后附 [[RR-SHOT:{"view":"external","people":[{"name":"实际姓名或线下 char/user","head":"turns toward the window","gaze":"looks at the cup","expression":"small amused smile","parts":["scene","mask"]}]}]]。视角可用 external、pov、selfie、mirror。普通人物画面保留 scene，戴面罩或在镜中自拍也照此填写。眼睛、面罩、发型、体态、手、纹身或穿着需要参考时，可在 scene 后加 eyes、mask、hair、body、hands、tattoo、clothes。按剧情描写面罩覆盖范围：明确露出发顶时保留 hair 并说明哪部分被面罩遮住，全头覆盖时省略 hair。明确裁切为局部时才单列部位，例如只露手用 hands，面部特写用 face。摄影者未入镜时不列入 people。此标记只写在图片指令。';
 
 const referenceShotParts=['scene','face','eyes','mask','hair','body','hands','tattoo','clothes'];
 const referenceShotPattern=/\[\[RR-SHOT:[^\r\n]*?\]\]/gi;
@@ -974,6 +983,11 @@ const REFERENCE_PHOTO_STYLES = Object.freeze({
   },
 });
 
+const offlineReferencePhotography = Object.freeze({
+  label: '线下自然抓拍',
+  prompt: 'Catch a fleeting moment of the activity already in the scene. Keep the specified camera viewpoint and framing. Where color and light are open, use restrained saturation, realistic skin tones, soft local contrast and natural shadows, with the color of the existing light. Keep the expression the scene requests. Otherwise, let each visible person react subtly to their activity or conversation partner, with relaxed facial muscles and their own natural line of sight.'
+});
+
 function referencePhotoStyle(value) {
   return Object.hasOwn(REFERENCE_PHOTO_STYLES, value) ? value : 'original';
 }
@@ -982,6 +996,10 @@ function onlineReferencePhotoStyle(context, value) {
   return context?.channel === 'online' && ['聊天待生成图片', '群聊生图'].includes(context.source)
     ? REFERENCE_PHOTO_STYLES[referencePhotoStyle(value)]
     : REFERENCE_PHOTO_STYLES.original;
+}
+
+function referencePhotoStyleForScene(context,value){
+  return context?.channel==='offline'?offlineReferencePhotography:onlineReferencePhotoStyle(context,value);
 }
 
 function applyReferencePhotoStyle(prompt, style, usesIdentity) {
@@ -1114,7 +1132,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     const body=new FormData();for(const [key,value] of Object.entries(data))if(value!=null)body.append(key,String(value));
     return {body,envelope,url,target,headers,req,context};
   }
-  const selectedStyle=context=>photoStyle && onlineReferencePhotoStyle(context,photoStyle());
+  const selectedStyle=context=>photoStyle && referencePhotoStyleForScene(context,photoStyle());
   function castPrompt(prompt,context){
     if(context?.nativeLockOff)prompt=referenceSceneCast(prompt).scene;
     if(!context?.scoped||context.channel!=='online')return prompt;
@@ -1313,7 +1331,8 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
       if(info.envelope)info.envelope={...info.envelope,url:info.target};else info.url=info.target;
     }
     // Include credentials only in this short-lived in-memory key; never put them in logs or storage.
-    const signature=JSON.stringify([info.target,prompt,subjects.map(s=>[s.profile.id,s.profile.updatedAt]),info.context?.anchorProfile?.updatedAt,plan.prompt,field(),info.envelope?.headers||[...info.headers],[...info.body].filter(([key])=>!['image','image[]','prompt'].includes(key))]);
+    const imageField=field()==='image[]'?'image[]':'image';
+    const signature=JSON.stringify([info.target,prompt,subjects.map(s=>[s.profile.id,s.profile.updatedAt]),info.context?.anchorProfile?.updatedAt,plan.prompt,imageField,info.envelope?.headers||[...info.headers],[...info.body].filter(([key])=>!['image','image[]','prompt'].includes(key))]);
     if(pending.has(signature)) return (await pending.get(signature)).clone();
     const primaryCount=plan.references.filter(r=>r.role==='identity'&&r.primary).length;
     const decisionPrefix=decision?decision+'。':'';
@@ -1335,7 +1354,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         for(let i=0;i<attachments.length;i++){
           const ref=attachments[i],m=ref.image.match(/^data:(image\/[\w+.-]+);base64,(.*)$/s);
           if(!m)throw Error('invalid-ref');
-          body.append(field()==='image[]'?'image[]':'image',new Blob([decode(m[2])],{type:m[1]}),`reference-${i+1}-${ref.part||ref.role}.${m[1]==='image/jpeg'?'jpg':m[1]==='image/webp'?'webp':'png'}`);
+          body.append(imageField,new Blob([decode(m[2])],{type:m[1]}),`reference-${i+1}-${ref.part||ref.role}.${m[1]==='image/jpeg'?'jpg':m[1]==='image/webp'?'webp':'png'}`);
         }
         let requestBody=sceneOnly?JSON.stringify(sceneData):body,headers=info.headers;
         if(info.envelope){
@@ -1345,6 +1364,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         const signal=init?.signal||info.req?.signal;if(signal?.aborted)throw new DOMException('Aborted','AbortError');
         const base=info.req?new Request(info.url,new Request(info.req,{...init,body:requestBody,headers})):info.url;
         Object.assign(record,{stage:'requesting',sentCount:attachments.length});
+        if(attachments.length)record.imageField=imageField;
         engine.report(record);
         const response=await fetchBase(base,info.req?undefined:{...init,body:requestBody,headers});
         record.httpStatus=response.status;
@@ -1447,7 +1467,21 @@ function createRocheReferencePresets({cleanProfile,persist,initial=[],newId=()=>
 
 // Match the actual pending native image record, never the currently open chat.
 function referenceNames(person,profiles){
-  return [...new Set([person?.name,person?.handle,...String(profiles[String(person?.id)]?.subjectAliases||'').split(/[,，\n]/)].map(s=>String(s||'').normalize('NFKC').trim()).filter(Boolean))];
+  const profile=profiles[String(person?.id)];
+  const names=[person?.name,person?.handle,...String(profile?.subjectAliases||'').split(/[,，\n]/)]
+    .map(name=>String(name||'').normalize('NFKC').trim()).filter(Boolean);
+  const nameField=/^\s*(?:[-*#]+\s*)?(?:\*\*)?(?:name|full name|nicknames?|aliases|alias|call[- ]?sign|姓名|全名|昵称|别名|代号|呼号)(?:\s*\([^\r\n()]{1,28}\))?\s*(?:\*\*)?\s*:\s*([^\r\n]{1,160})/gim;
+  for(const text of [person?.persona,person?.bio,profile?.appearance]){
+    if(typeof text!=='string')continue;
+    for(const match of text.slice(0,1200).normalize('NFKC').matchAll(nameField)){
+      for(const value of match[1].split(/[,、]/)){
+        const alias=value.replace(/^\*\*|\*\*$/g,'').replace(/\s*\([^()]*\)\s*$/,'').trim();
+        if(/^[\p{L}\p{M}\p{N} ."“”‘’'-]{2,72}$/u.test(alias))names.push(alias);
+      }
+    }
+  }
+  const quoted=names.flatMap(name=>[...name.matchAll(/["“‘「『]([^"”’」』\r\n]{2,32})["”’」』]/g)].map(match=>match[1].trim()));
+  return [...new Set([...names,...quoted].filter(Boolean))];
 }
 function referenceNameMentions(scene,names){
   const matches=[];
@@ -1502,8 +1536,8 @@ function referenceSceneData(hit){
 function referenceShotSubjects(shot,subjects){
   if(!shot)return subjects;
   const normalize=value=>String(value||'').normalize('NFKC').trim().toLowerCase();
-  const names=subjects.map(({person,profile,sceneRole})=>[
-    ...referenceNames(person,{[person.id]:profile}),sceneRole,sceneRole==='char'?'main character':''
+  const names=subjects.map(({person,profile,sceneRole,cueAliases})=>[
+    ...referenceNames(person,{[person.id]:profile}),...(cueAliases||[]),sceneRole,sceneRole==='char'?'main character':''
   ].filter(Boolean).map(normalize));
   return subjects.map((subject,index)=>{
     const cue=shot.people.find(cue=>{
@@ -1589,11 +1623,22 @@ function resolveScopedReference(store,hit,profiles){
   const parsed=referenceOnlineScene(referenceSceneCast(hit.scene).scene),scene=parsed.scene;
   const onlineChat=!hit.album;
   const activePersona=referencePersonaForChat(store,hit.chat);
+  const directChat=onlineChat&&hit.chat&&!referenceGroup(hit.chat);
+  const contactId=directChat?String(hit.chat.contactId||hit.chat.id):'';
   const personaIds=new Set([activePersona?.id,hit.id,...(hit.chat?.members||[]).map(member=>typeof member==='object'?member?.id:member)].filter(Boolean).map(String));
   const people=[...(store.contacts||[]),...(store.personas||[]).filter(person=>!onlineChat||personaIds.has(String(person.id)))];
   const anchorPerson=people.find(p=>String(p.id)===hit.id);
   const overrides=hit.chat?.localSettings?.memberOverrides||{};
-  const names=p=>[...referenceNames(p,profiles),String(overrides[p.id]?.nickname||'').normalize('NFKC').trim()].filter(Boolean);
+  const count=referenceScenePeopleCount(scene);
+  const directSelfie=contactId&&!count.conflict&&(count.count==null||count.count===1)&&
+    /\bselfie\b|自拍/i.test(scene)&&!(/\b(group selfie|with friends|together|both)\b|合照|合影/i.test(scene));
+  function roles(person,marker=false){
+    if(!directChat)return [];
+    if(String(person.id)===contactId)return ['main character','the main character','主角',...(marker?['char']:[])];
+    if(person===activePersona)return ['user','the user','用户'];
+    return [];
+  }
+  const names=p=>[...referenceNames(p,profiles),...roles(p),String(overrides[p.id]?.nickname||'').normalize('NFKC').trim()].filter(Boolean);
   const roster=new Set(people.flatMap(names));
   function visibleText(text){
     let visible=String(text).normalize('NFKC');
@@ -1607,35 +1652,40 @@ function resolveScopedReference(store,hit,profiles){
     }
     return visible;
   }
-  function matchesIn(visible){
+  function matchesIn(visible,preferred=''){
     const mentions=people.flatMap(person=>referenceNameMentions(visible,names(person)).map(m=>({...m,person})));
     const longest=mentions.filter(m=>!mentions.some(o=>o.start<=m.start&&o.end>=m.end&&o.end-o.start>m.end-m.start));
-    const duplicate=longest.some(m=>longest.some(o=>o.person!==m.person&&o.start===m.start&&o.end===m.end));
-    const targets=[...new Map(longest.sort((a,b)=>a.start-b.start).map(({person})=>[String(person.id),person])).values()];
+    // In a solo selfie, a matching contact in the actual conversation can
+    // disambiguate copies of the same character elsewhere in the address book.
+    const matches=preferred?longest.filter(m=>String(m.person.id)===preferred||
+      !longest.some(o=>String(o.person.id)===preferred&&o.start===m.start&&o.end===m.end)):longest;
+    const duplicate=matches.some(m=>matches.some(o=>o.person!==m.person&&o.start===m.start&&o.end===m.end));
+    const targets=[...new Map(matches.sort((a,b)=>a.start-b.start).map(({person})=>[String(person.id),person])).values()];
     return {targets,duplicate};
   }
   const visible=visibleText(scene);
-  const {targets:named,duplicate}=matchesIn(visible);
+  const {targets:named,duplicate}=matchesIn(visible,directSelfie?contactId:'');
   const onlyMentionedOffCamera=person=>!named.includes(person)&&referenceNameMentions(scene.normalize('NFKC'),names(person)).length>0;
   let targets=[...named];
   const excludesPerson=/\b(no people|no person|no humans|without people|empty scene|landscape only)\b|无人|没有人物|纯风景/i.test(scene);
-  const count=referenceScenePeopleCount(scene);
   const sceneData=referenceSceneData(hit);
   function resolveLabels(labels){
-    const matches=labels.map(label=>people.filter(person=>names(person).some(name=>name.toLowerCase()===label.normalize('NFKC').toLowerCase())));
+    const matches=labels.map(label=>people.filter(person=>[...names(person),...roles(person,true)].some(name=>name.toLowerCase()===label.normalize('NFKC').toLowerCase())));
     if(matches.some(owners=>owners.length!==1))return [];
     const resolved=[...new Set(matches.flat())];
     return resolved.length===labels.length?resolved:[];
   }
-  const fits=cast=>cast.length&&!count.conflict&&(count.count==null||cast.length===count.count)&&named.every(person=>cast.includes(person));
+  const fits=cast=>cast.length&&!count.conflict&&(count.count==null||cast.length===count.count)&&named.every(person=>cast.includes(person))&&!cast.some(onlyMentionedOffCamera);
   const marked=resolveLabels(parsed.labels);
+  const markedCastFits=onlineChat&&fits(marked);
+  const markedEmpty=parsed.labels.some(label=>/^none$/i.test(label));
   if(!duplicate&&!excludesPerson){
-    if(onlineChat&&fits(marked))targets=marked;
-    if(!parsed.labels.length&&sceneData.shot){
+    if(markedCastFits)targets=marked;
+    if(!markedCastFits&&!markedEmpty&&sceneData.shot){
       const shotCast=resolveLabels(sceneData.shot.people.map(person=>person.name));
-      if(fits(shotCast)&&(!named.length||count.count===shotCast.length)&&!shotCast.some(onlyMentionedOffCamera))targets=shotCast;
+      if(fits(shotCast)&&(!named.length||count.count===shotCast.length))targets=shotCast;
     }
-    if(onlineChat&&!targets.length&&!parsed.labels.some(label=>/^none$/i.test(label))){
+    if(onlineChat&&!targets.length&&!markedEmpty){
       const singlePerson=!count.conflict&&(count.count===1||count.count==null&&
         /\b(?:solo|portrait|(?:a|an) (?:[a-z-]+ ){0,4}(?:man|woman|person))\b|单人|独照|人像/i.test(visible)&&
         !/\b(?:group|couple|together|and another|other (?:people|men|women|person))\b|双人|合照|多人/i.test(visible));
@@ -1646,7 +1696,7 @@ function resolveScopedReference(store,hit,profiles){
     }
   }
   const selfie=/\bselfie\b|自拍/i.test(visible)&&!(/\b(selfie of|group selfie|with friends)\b|合照|合影/i.test(visible)||count.count>1);
-  if(!targets.length&&anchorPerson&&!parsed.labels.some(label=>/^none$/i.test(label))&&
+  if(!targets.length&&anchorPerson&&!markedEmpty&&
       (selfie||hit.album&&/\b(?:the )?album owner\b|相册主人/i.test(visible)))targets.push(anchorPerson);
   const subjects=[];
   const descriptions=[];
@@ -1667,7 +1717,7 @@ function resolveScopedReference(store,hit,profiles){
       }
       if(availability==='changed')
         return {...base,blocked:true,reason:(person.handle||person.name)+' 的参考绑定已改变，请重新保存参考设置'};
-      subjects.push({person,profile:{...profile,appearance}});
+      subjects.push({person,profile:{...profile,appearance},cueAliases:roles(person,true)});
     }
   }
   const carriesOwner=subjects.some(s=>s.person===anchorPerson);
@@ -1827,7 +1877,7 @@ function resolvePairedReference(store,hits,profiles){
     subjects.push({person,profile,sceneRole:String(person.id)===String(character.id)?'char':'user'});
   }
   const kind=!subjects.length?'无人物参考':subjects.length===2?'双方分别参考':String(subjects[0].person.id)===String(base.pairedPersonaId)?'user 单人参考':'角色单人参考';
-  return {paired:true,profile:subjects[0]?.profile||base,person:subjects[0]?.person||character,subjects,anchorProfile:base,anchorPerson:character,scene,otherPeople,...referenceSceneData(hits[0]),
+  return {paired:true,channel:'offline',profile:subjects[0]?.profile||base,person:subjects[0]?.person||character,subjects,anchorProfile:base,anchorPerson:character,scene,otherPeople,...referenceSceneData(hits[0]),
     nativeLockOff:character.faceLock?.enabled!==true,noIdentity:!subjects.length,decision,source:hits[0].source+' · '+kind+(otherPeople?' · 有其他出镜人物':'')+' · '+decision};
 }
 
@@ -1835,7 +1885,7 @@ function resolvePairedReference(store,hits,profiles){
 function referenceHistorySnapshot(rows,now=Date.now()) {
   return rows.filter(r=>Number.isFinite(r.time)&&now-r.time<7*86400000).slice(0,12).map(r=>{
     const result={};
-    for(const key of ['time','entity','mode','count','state','message','presetLabel','kind','source','photoStyle','stage','sentCount','referenceCount','httpStatus'])
+    for(const key of ['time','entity','mode','count','state','message','presetLabel','kind','source','photoStyle','stage','sentCount','referenceCount','httpStatus','imageField'])
       if(typeof r[key]==='string')result[key]=r[key].slice(0,2000);else if(typeof r[key]==='number')result[key]=r[key];
     return result;
   });
@@ -2008,7 +2058,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.10';
+  const ID='roche-reference-plus', VERSION='0.7.11';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
