@@ -1,8 +1,8 @@
 {
   "id": "roche-imessage-voice-motion",
   "name": "iMessage 稳定壁纸毛玻璃与全段语音",
-  "version": "0.4.4",
-  "description": "转账卡片改用单层细边并对齐 Cash 标识；语音译文沿用原文字体和颜色。",
-  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.4/plugin.js",
-  "hash": "e4542e6d13f8a47bd9b4dca5a8f03a83d47086e261fbd9746cc655bcb1e92c61"
+  "version": "0.4.5",
+  "description": "礼物卡与转账卡统一使用单层细边；保留礼物卡原样式、Cash 对齐与随原文变化的语音译文。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.5/plugin.js",
+  "hash": "6fa19013c61d273f7a269cf5e505713c37d5e2e1fba7057e9a542ae7d0667a9e"
 }
