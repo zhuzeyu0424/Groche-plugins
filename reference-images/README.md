@@ -1,9 +1,9 @@
-# 锁脸多图参考 0.7.9
+# 锁脸多图参考 0.7.10
 
-[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.9)
+[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.10)
 
-部位参考图可选填。手部等局部特写没有可用的部位图时，继续提交场景和已保存的人物外貌描述。生成记录会显示实际发出的图片张数，并标明本次是否带了外貌文字。
+修复聊天人物照在镜头标记漏写整个人物时丢参考图的问题。根据实际画面、人物视线和表情识别露脸的场景，并将发型、衣服等部位作为补充。明确裁切或挡住脸部的镜头继续使用适合当前画面的部位图和外貌描述，部位图可选填。
 
-经 Roche 生图代理发出的 JSON 请求采用原生文本封装，并保留原来的认证请求头。接口返回 HTTP 401 时，生成记录会提示检查生图地址和 API Key。
+隔离测试通过了线上普通人物照、只参考长相、拍摄其他角色和手部特写，并检查了直连及生图代理实际收到的图片数量。
 
-[0.7.8 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.8/plugin.json)
+[0.7.9 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.9/plugin.json)
