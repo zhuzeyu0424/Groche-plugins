@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.9 */
+/* Roche reference enhancement 0.7.10 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -617,12 +617,20 @@ const referenceShotInstruction = '保留剧情要求的镜头。分别写清每�
 const referenceShotParts=['scene','face','eyes','mask','hair','body','hands','tattoo','clothes'];
 const referenceShotPattern=/\[\[RR-SHOT:[^\r\n]*?\]\]/gi;
 
-function ordinaryPortraitWithVisibleHead(scene,view,person,parts){
-  if(view!=='selfie'&&!/\b(?:selfie|portrait)\b|自拍|人像|肖像/i.test(scene))return false;
-  const headOutOfFrame=/\b(?:no visible (?:face|head)|(?:face|head) (?:is )?(?:out of (?:the )?frame|cropped out|not visible|fully hidden)|(?:phone|camera) (?:fully |completely )?(?:covers|hides|obscures) (?:his |her |their |the )?(?:whole |entire )?face|(?:neck|shoulders) down|(?:shot|seen|viewed|photographed) from behind)\b|不露脸|脸在画外|脸部?被(?:手机|相机)挡住|脖子以下|肩膀以下/i.test(scene);
-  if(headOutOfFrame||referenceExplicitParts(scene).length)return false;
-  return parts.some(part=>['eyes','mask','hair'].includes(part))||
-    ['head','gaze','expression'].some(key=>typeof person[key]==='string'&&person[key].trim());
+function referenceVisibleHead(scene,view,person,parts,singlePerson){
+  const headHidden=/\b(?:no (?:visible )?(?:face|head)|(?:face|head) (?:is )?(?:out of (?:the )?(?:frame|shot)|cropped out|not visible|fully hidden|completely covered)|(?:phone|camera) (?:fully |completely )?(?:covers|hides|obscures) (?:his |her |their |the )?(?:whole |entire )?face|(?:neck|shoulders) down|(?:shot|seen|viewed|photographed) from behind|back (?:of (?:his |her |their |the )?head|to (?:the )?camera)|facing away from (?:the )?camera)\b|不露脸|脸在画外|背对镜头|脸部?被(?:手机|相机)挡住|脖子以下|肩膀以下/i;
+  const cues=[person.head,person.gaze,person.expression].filter(cue=>typeof cue==='string');
+  if(headHidden.test(scene)||cues.some(cue=>headHidden.test(cue))||referenceExplicitParts(scene).length)return false;
+
+  const faceVisible=/\b(?:face (?:is )?(?:clearly |fully |partly |partially )?(?:visible|in (?:the )?frame)|visible face|unobstructed face|face in profile)\b|露脸|能看见.{0,6}脸|脸部清晰/i;
+  const portrait=view==='selfie'||/\b(?:selfie|portrait|head[- ]and[- ]shoulders|waist[- ]up|chest[- ]up)\b|自拍|人像|肖像/i.test(scene);
+  if(singlePerson&&faceVisible.test(scene))return true;
+  if(singlePerson&&portrait&&(cues.some(cue=>cue.trim())||parts.some(part=>['eyes','mask','hair'].includes(part))))return true;
+
+  // A person's gaze or expression can confirm they are visible in an ordinary scene.
+  // A single listed detail continues to describe a crop when the caption is vague.
+  return parts.length>1&&[person.gaze,person.expression].some(cue=>typeof cue==='string'&&
+    cue.trim()&&!/^(?:none|n\/a|unknown|not visible|obscured|off[- ]camera|hidden)[.!]?$/i.test(cue.trim()));
 }
 
 function referenceShot(raw){
@@ -641,8 +649,8 @@ function referenceShot(raw){
     if(people.some(p=>p.name.toLowerCase()===name.toLowerCase()))return result;
     if(person.parts!==undefined&&(!Array.isArray(person.parts)||!person.parts.length||person.parts.some(part=>!referenceShotParts.includes(part))))return result;
     const parts=[...new Set(person.parts||['scene'])];
-    // A detail list may omit the head even when the scene is an ordinary portrait.
-    if(data.people.length===1&&!parts.includes('scene')&&!parts.includes('face')&&ordinaryPortraitWithVisibleHead(scene,data.view,person,parts))
+    // Ordinary person shots may list details without explicitly including the whole scene.
+    if(!parts.includes('scene')&&!parts.includes('face')&&referenceVisibleHead(scene,data.view,person,parts,data.people.length===1))
       parts.unshift('scene');
     const entry={name,parts};
     if(entry.parts.some(part=>['scene','face','eyes'].includes(part))){
@@ -694,7 +702,7 @@ function referenceOnlineScene(raw) {
 
 function referenceOnlineCastInstruction(names) {
   return [
-    '这段只补充原生图片指令的出镜信息。沿用原有的 [图片] 格式、剧情和发图时机。',
+    '这段只补充原生图片指令的出镜信息。沿用剧情和发图时机，每张图严格使用 [图片] 发图人的真实姓名：英文画面描述。姓名后保留全角冒号，出镜信息写在画面描述的末尾。',
     '如果本轮原本会发图，先根据用户这轮的请求和前文，确认画面里看得见谁。用户说“拍他们”时，承接正在聊的对象。发图者、掌镜人、画外的人和对白提到但看不见的人不算出镜。只有实际自拍或在镜头内，才把发图者列进去。',
     '在英文画面描述里用实际姓名标明每个已知人物的位置或动作，避免只写 two men。已知档案的出镜名单放在同一行末尾，格式 [[RR-CAST:姓名1|姓名2]]，按画面里各人物出现的顺序填写，只抄下列档案名称。其他人物照常描述。无人用 [[RR-CAST:none]]；分不清时省略标记。这个标记只放在图片指令里。',
     referenceShotInstruction,
@@ -2000,7 +2008,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.9';
+  const ID='roche-reference-plus', VERSION='0.7.10';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
