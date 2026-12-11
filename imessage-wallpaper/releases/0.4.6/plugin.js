@@ -1,0 +1,962 @@
+/* Local wallpaper glass and full-wave playback for the Roche iMessage theme. */
+(() => {
+  'use strict';
+  const slot = '__rocheIMessageVoiceMotion';
+  window[slot]?.dispose();
+  const id = 'roche-imessage-voice-motion';
+  const name = 'iMessage 稳定壁纸毛玻璃与全段语音';
+  const version = '0.4.6';
+  const rootSelector = '.chat-viewport-root';
+  const cardSelector = '.chat-card--voice[data-card-type="voice"]';
+  const playerSelector = 'audio#tts-audio-player';
+  const marker = 'data-im-voice-playing';
+  const wallpaperMarker = 'data-im-wallpaper-appearance';
+  const themeMarker = 'data-im-frost-theme';
+  const surfaceMarker = 'data-im-frost-surface';
+  const textureProp = '--im-frost-wallpaper';
+  const rimProp = '--im-frost-rim';
+  const sizeProp = '--im-frost-wallpaper-size';
+  const offsetProp = '--im-frost-offset';
+  const washProp = '--im-frost-local-wash';
+  const controlWashProp = '--im-frost-control-tint';
+  const composerWashProp = '--im-frost-composer-tint';
+  const receivedText = '.chat-bubble--text.chat-bubble--received > .message-text';
+  const translatedText = ':has(> span:first-child > .translation-block):not(:has(strong,em,code,b,i,u,s,del,br))';
+  const receivedVoice = '.chat-card--voice.chat-card--received';
+  const quote = ':is(.chat-bubble,.chat-card,.chat-message-body) [class*="border-l-[2px]"]';
+  const receivedCards = [
+    '.chat-card--received:not(.chat-card--sent,.chat-card--voice,.chat-card--image,.chat-card--sticker)',
+    '.chat-card--image.chat-card--received > .image-card--generating',
+    '.chat-message--received .roche-plugin-message-card'
+  ].join(',');
+  const footerSelector = '.legacy-bottom-bar, .chat-input-bar';
+  const controls = '.chat-header:has(.chat-header-title) .chat-header__inner, .chat-header .chat-header-title, ' +
+    '.chat-header .chat-header-button--settings, .chat-input-bar .chat-input-plus';
+  const aborter = new AbortController();
+  const listen = {capture: true, signal: aborter.signal};
+  const coreReaders = new Map();
+  const wallpapers = new Map();
+  const wallpaperCache = new Map();
+  const pendingWallpapers = new Map();
+  const wallpaperCacheLimit = 3;
+  const themeRoots = new Map();
+  const glassStyle = document.createElement('style');
+  glassStyle.id = `${id}-glass`;
+  glassStyle.textContent = `
+    .chat-viewport-root[${themeMarker}] {
+      --im-frost-bubble-wash: rgba(246,247,249,.70);
+      --im-frost-bubble-base: #f5f5f7;
+      --im-frost-bubble-edge: rgba(106,113,122,.24);
+      --im-frost-control-wash: rgba(248,249,252,.85);
+      --im-frost-control-base: #f8f8fa;
+      --im-frost-control-edge: rgba(255,255,255,.70);
+      --im-frost-control-rim: rgba(255,255,255,.65);
+    }
+    .chat-viewport-root[${themeMarker}] [${surfaceMarker}="bubble"] {
+      --im-char-rim-paint: var(${rimProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat;
+    }
+    @supports (color: light-dark(white, black)) {
+      .chat-viewport-root[${themeMarker}] {
+        --im-frost-bubble-wash: light-dark(rgba(246,247,249,.70), rgba(24,25,28,.64));
+        --im-frost-bubble-base: light-dark(#f5f5f7, #242528);
+        --im-frost-bubble-edge: light-dark(rgba(106,113,122,.24), rgba(230,232,238,.27));
+        --im-frost-control-wash: light-dark(rgba(248,249,252,.85), rgba(13,14,17,.80));
+        --im-frost-control-base: light-dark(#f8f8fa, #141518);
+        --im-frost-control-edge: light-dark(rgba(255,255,255,.70), rgba(228,231,237,.17));
+        --im-frost-control-rim: light-dark(rgba(255,255,255,.65), rgba(248,248,250,.09));
+      }
+    }
+    .chat-viewport-root[${themeMarker}] ${receivedVoice}[${surfaceMarker}="bubble"],
+    .chat-viewport-root[${themeMarker}] ${receivedText}[${surfaceMarker}="bubble"],
+    .chat-viewport-root[${themeMarker}] ${receivedText}:has(> [${surfaceMarker}="bubble"]) {
+      --im-incoming-edge: var(--im-frost-bubble-edge);
+    }
+    .chat-viewport-root[${themeMarker}] ${receivedText}[${surfaceMarker}="bubble"]::before,
+    .chat-viewport-root[${themeMarker}] ${receivedText}${translatedText} > span:first-child[${surfaceMarker}="bubble"]::before,
+    .chat-viewport-root[${themeMarker}] ${receivedVoice}[${surfaceMarker}="bubble"]::before {
+      --im-frost-wash: var(--im-frost-local-wash, var(--im-frost-bubble-wash));
+      background: linear-gradient(var(--im-frost-wash), var(--im-frost-wash)) 0 0 / 100% 100% no-repeat,
+        var(${textureProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat var(--im-frost-bubble-base) !important;
+      opacity: 1 !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    .chat-viewport-root[${themeMarker}] ${quote}[${surfaceMarker}="quote"]::before {
+      --im-frost-wash: var(--im-frost-local-wash, var(--im-quote-glass-tint));
+      background: linear-gradient(var(--im-frost-wash), var(--im-frost-wash)) 0 0 / 100% 100% no-repeat,
+        var(${textureProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat var(--im-quote-fill) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    .chat-viewport-root[${themeMarker}] [${surfaceMarker}="card"] {
+      --im-frost-wash: var(--im-frost-local-wash, var(--im-frost-bubble-wash));
+      background: linear-gradient(var(--im-frost-wash), var(--im-frost-wash)) 0 0 / 100% 100% no-repeat border-box,
+        var(${textureProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat border-box var(--im-frost-bubble-base) !important;
+      border-color: var(--im-frost-bubble-edge) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    /* Keep live glass on the capsule while the messages fade underneath it. */
+    .chat-viewport-root[${themeMarker}][${wallpaperMarker}] .legacy-bottom-bar .chat-input-field {
+      -webkit-backdrop-filter: blur(7px) saturate(1.12) !important;
+      backdrop-filter: blur(7px) saturate(1.12) !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header:has(.chat-header-title) .chat-header__inner[${surfaceMarker}="control"],
+    .chat-viewport-root[${themeMarker}] .chat-header :is(.chat-header-title,.chat-header-button--settings)[${surfaceMarker}="control"],
+    .chat-viewport-root[${themeMarker}] .chat-input-bar .chat-input-plus[${surfaceMarker}="control"] {
+      --im-frost-wash: var(--im-frost-control-tint, var(--im-frost-control-wash));
+      background: linear-gradient(var(--im-frost-wash), var(--im-frost-wash)) 0 0 / 100% 100% no-repeat border-box,
+        var(${textureProp}) var(${offsetProp}) / var(${sizeProp}) no-repeat border-box var(--im-frost-control-base) !important;
+      border-color: var(--im-frost-control-edge) !important;
+      box-shadow: inset 0 1px 0 var(--im-frost-control-rim), 0 3px 12px rgba(16,18,23,.10) !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile,
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile .chat-header-title {
+      max-width: min(60vw,300px) !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile .chat-header-title {
+      position: relative !important;
+      display: block !important;
+      box-sizing: border-box !important;
+      padding-inline: 25px !important;
+      text-align: center !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-header .chat-header-profile .chat-header-title::after {
+      position: absolute;
+      top: 50%;
+      right: 10px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+    /* 转账单层细边与 Cash 标识对齐 */
+    .chat-viewport-root[${themeMarker}] {
+      --im-wallet-card-light-rim: rgba(48, 60, 78, .22);
+      --im-wallet-card-received-rim: var(--im-wallet-card-light-rim);
+    }
+    @supports (color: light-dark(white, black)) {
+      .chat-viewport-root[${themeMarker}] {
+        --im-wallet-card-received-rim: light-dark(var(--im-wallet-card-light-rim), rgba(234, 240, 250, .27));
+      }
+    }
+    .chat-viewport-root[${themeMarker}] :is(.chat-card.chat-card--transfer, .chat-card.chat-card--payment-notice) {
+      --im-wallet-card-rim: var(--im-wallet-card-light-rim);
+      border: 0 !important;
+      box-shadow: inset 0 0 0 .65px var(--im-wallet-card-rim) !important;
+    }
+    .chat-viewport-root[${themeMarker}] :is(.chat-card.chat-card--transfer, .chat-card.chat-card--payment-notice).chat-card--received {
+      --im-wallet-card-rim: var(--im-wallet-card-received-rim);
+    }
+    .chat-viewport-root[${themeMarker}] .chat-card:is(.chat-card--transfer, .chat-card--payment-notice)::after {
+      border: 0 !important;
+      inset: .65px;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-card:is(.chat-card--transfer, .chat-card--payment-notice) > .justify-between > .flex {
+      min-height: 16px;
+      gap: 2.5px !important;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-card:is(.chat-card--transfer, .chat-card--payment-notice) > .justify-between > .flex::before {
+      width: 12px;
+      height: 14px;
+      flex-basis: 12px;
+      transform: translateY(-.35px);
+    }
+    .chat-viewport-root[${themeMarker}] .chat-card:is(.chat-card--transfer, .chat-card--payment-notice) > .justify-between > .flex > span {
+      display: flex;
+      align-items: center;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-card:is(.chat-card--transfer, .chat-card--payment-notice) > .justify-between > .flex > span::after {
+      display: block;
+      line-height: 16px;
+    }
+
+    /* 语音译文沿用语音原文排版；普通消息和引用译文保留原样。 */
+    .chat-viewport-root[${themeMarker}] .chat-card--voice .voice-transcript-area .translation-content {
+      font: inherit !important;
+      letter-spacing: inherit !important;
+      border-top: 0 !important;
+      padding-top: 0 !important;
+      overflow-wrap: anywhere;
+    }
+    .chat-viewport-root[${themeMarker}] .chat-card--voice .voice-transcript-area .translation-content,
+    .chat-viewport-root[${themeMarker}] .chat-card--voice .voice-transcript-area .translation-content * {
+      color: inherit !important;
+      -webkit-text-fill-color: currentColor !important;
+      -webkit-text-stroke: 0 transparent !important;
+      text-shadow: none !important;
+    }
+    /* 礼物卡保留原有布局，只用转账卡的单层细边。 */
+    .chat-viewport-root[${themeMarker}] .checkout-card.checkout-card--gift:is(.checkout-card--received, .checkout-card--sent, [data-card-type="checkout_gift"]) {
+      --im-wallet-card-rim: var(--im-wallet-card-light-rim);
+      border-color: transparent !important;
+      box-shadow: inset 0 0 0 .65px var(--im-wallet-card-rim) !important;
+    }
+    .chat-viewport-root[${themeMarker}] .checkout-card.checkout-card--gift:is(.checkout-card--received, .chat-card--received) {
+      --im-wallet-card-rim: var(--im-wallet-card-received-rim);
+    }
+  `;
+  document.head.append(glassStyle);
+  let player = document.querySelector(playerSelector);
+  if (!(player?.readyState >= 3 && !player.paused && !player.ended && player.currentTime > 0)) player = null;
+  let marked = null;
+  let frame = 0;
+  let wallpaperFrame = 0;
+  let revision = 0;
+
+  function mark(card) {
+    if (marked === card) return;
+    marked?.removeAttribute(marker);
+    marked = card;
+    marked?.setAttribute(marker, '');
+  }
+
+  function readCore(url) {
+    if (!coreReaders.has(url)) {
+      // The minified export name can change. The inspected native reader is a
+      // single comparison with the shared player's message key.
+      const comparison = /^([\w$]+)=>[\w$]+(?:\.value|\[(?:["']value["']|[\w$]+\(\d+,"[^"\r\n]*"\))\])===\1$/;
+      coreReaders.set(url, import(url).then(core => {
+        const readers = Object.values(core).filter(value => typeof value === 'function' &&
+          comparison.test(Function.prototype.toString.call(value)));
+        return readers.length === 1 ? readers[0] : null;
+      }).catch(() => null));
+    }
+    return coreReaders.get(url);
+  }
+
+  async function sync() {
+    frame = 0;
+    const active = player;
+    const ticket = ++revision;
+    if (document.hidden || !active?.isConnected || active.paused || active.ended || active.error) {
+      mark(null);
+      return;
+    }
+    const roots = [...document.querySelectorAll(rootSelector)].filter(root =>
+      getComputedStyle(root).getPropertyValue('--im-wave-period').trim());
+    if (!roots.length) { mark(null); return; }
+
+    const resources = performance.getEntriesByType('resource').map(entry => entry.name);
+    const preloads = [...document.querySelectorAll('link[rel="modulepreload"][href]')].map(link => link.href);
+    const sources = new Set([...resources, ...preloads].filter(source => {
+      const url = new URL(source, location.href);
+      return url.origin === location.origin && /\/ai-core-[\w-]+\.js$/.test(url.pathname);
+    }));
+    const readers = (await Promise.all([...sources].map(readCore))).filter(Boolean);
+    if (aborter.signal.aborted || ticket !== revision || player !== active || !active.isConnected || document.hidden) return;
+
+    const cards = roots.flatMap(root => [...root.querySelectorAll(cardSelector)]);
+    const card = cards.find(candidate => {
+      const row = candidate.closest('[id^="msg-"]');
+      if (!candidate.isConnected || !row) return false;
+      return readers.some(read => {
+        try { return read('tts_' + row.id.slice(4)) === true; }
+        catch { return false; }
+      });
+    });
+    mark(card || null);
+  }
+
+  function requestSync() {
+    if (!frame && !aborter.signal.aborted) frame = requestAnimationFrame(sync);
+  }
+
+  function readWallpaper(root, style) {
+    // Roche puts a single centered, cover-sized image on the viewport.
+    const background = root.style.backgroundImage || style.backgroundImage;
+    const match = background.match(/^url\((?:"([^"]*)"|'([^']*)'|([^()]*))\)$/);
+    if (!match) return '';
+    try {
+      const url = new URL(match[1] ?? match[2] ?? match[3], location.href);
+      if (url.protocol === 'data:') return /^data:image\//i.test(url.href) ? url.href : '';
+      return /^(https?:|blob:)$/.test(url.protocol) ? url.href : '';
+    } catch { return ''; }
+  }
+
+  function sampleWallpaper(root, image) {
+    const width = root.clientWidth;
+    const height = root.clientHeight;
+    if (!width || !height || !image.naturalWidth || !image.naturalHeight) return null;
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    const shownWidth = width / scale;
+    const shownHeight = height / scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 32;
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    if (!context) return null;
+    try {
+      context.drawImage(image, (image.naturalWidth - shownWidth) / 2,
+        (image.naturalHeight - shownHeight) / 2, shownWidth, shownHeight, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let brightness = 0;
+      let coverage = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = pixels[i + 3] / 255;
+        brightness += alpha * (0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]);
+        coverage += alpha;
+      }
+      return coverage > canvas.width * canvas.height / 4 ? brightness / (255 * coverage) : null;
+    } catch { return null; }
+  }
+
+  function makeFrostTexture(image) {
+    const scale = Math.min(1, 160 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    try {
+      context.drawImage(image, 0, 0, width, height);
+      const pixels = context.getImageData(0, 0, width, height);
+      const original = pixels.data.slice();
+      const buffer = new Uint8ClampedArray(pixels.data.length);
+      // Two separable passes soften the source pixels once per wallpaper.
+      // The same prefiltered texture is positioned under every surface.
+      const radius = 2;
+      for (let pass = 0; pass < 2; pass++) {
+        for (const horizontal of [true, false]) {
+          const source = horizontal ? pixels.data : buffer;
+          const target = horizontal ? buffer : pixels.data;
+          const lines = horizontal ? height : width;
+          const length = horizontal ? width : height;
+          const step = horizontal ? 4 : width * 4;
+          for (let line = 0; line < lines; line++) {
+            const start = line * (horizontal ? width * 4 : 4);
+            for (let channel = 0; channel < 4; channel++) {
+              const origin = start + channel;
+              let sum = 0;
+              for (let i = -radius; i <= radius; i++) {
+                sum += source[origin + Math.min(length - 1, Math.max(0, i)) * step];
+              }
+              for (let i = 0; i < length; i++) {
+                target[origin + i * step] = sum / (2 * radius + 1);
+                sum += source[origin + Math.min(length - 1, i + radius + 1) * step] -
+                  source[origin + Math.max(0, i - radius) * step];
+              }
+            }
+          }
+        }
+      }
+      context.putImageData(pixels, 0, 0);
+      return {url: canvas.toDataURL('image/png'), width, height, pixels: pixels.data, original, materials: new Map()};
+    } catch { return null; }
+  }
+
+  function loadWallpaper(url) {
+    let pending = wallpaperCache.get(url) || pendingWallpapers.get(url);
+    if (!pending) {
+      pending = new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => {
+          if (!image.naturalWidth || !image.naturalHeight) {
+            reject(new Error('Wallpaper is empty'));
+            return;
+          }
+          const texture = aborter.signal.aborted ? null : makeFrostTexture(image);
+          resolve({image, texture});
+        };
+        image.onerror = () => reject(new Error('Wallpaper could not be loaded'));
+        if (/^https?:/.test(url) && new URL(url).origin !== location.origin) image.crossOrigin = 'anonymous';
+        image.src = url;
+      });
+      pendingWallpapers.set(url, pending);
+      const finish = texture => {
+        pendingWallpapers.delete(url);
+        if (!texture && wallpaperCache.get(url) === pending) wallpaperCache.delete(url);
+      };
+      pending.then(result => finish(result.texture), () => finish(null));
+    }
+    wallpaperCache.delete(url);
+    wallpaperCache.set(url, pending);
+    if (wallpaperCache.size > wallpaperCacheLimit) wallpaperCache.delete(wallpaperCache.keys().next().value);
+    return pending;
+  }
+
+  function resolveLength(value, available) {
+    if (value?.endsWith('%')) return available * parseFloat(value) / 100;
+    if (value?.endsWith('px')) return parseFloat(value);
+    return null;
+  }
+
+  function wallpaperBounds(root, image) {
+    const style = getComputedStyle(root);
+    const box = root.getBoundingClientRect();
+    const fixed = style.backgroundAttachment === 'fixed';
+    const width = fixed ? window.innerWidth : box.width;
+    const height = fixed ? window.innerHeight : box.height;
+    if (!width || !height) return null;
+    const ratio = image.naturalWidth / image.naturalHeight;
+    let imageWidth;
+    let imageHeight;
+    if (style.backgroundSize === 'cover' || style.backgroundSize === 'contain') {
+      const horizontal = width / image.naturalWidth;
+      const vertical = height / image.naturalHeight;
+      const scale = style.backgroundSize === 'cover' ? Math.max(horizontal, vertical) : Math.min(horizontal, vertical);
+      imageWidth = image.naturalWidth * scale;
+      imageHeight = image.naturalHeight * scale;
+    } else {
+      const [x, y] = style.backgroundSize.split(/\s+/);
+      const w = resolveLength(x, width);
+      const h = resolveLength(y, height);
+      imageWidth = w ?? (h === null ? image.naturalWidth : h * ratio);
+      imageHeight = h ?? imageWidth / ratio;
+    }
+    if (!(imageWidth > 0 && imageHeight > 0)) return null;
+    const offsetX = resolveLength(style.backgroundPositionX, width - imageWidth);
+    const offsetY = resolveLength(style.backgroundPositionY, height - imageHeight);
+    return {
+      x: (fixed ? 0 : box.left) + (offsetX ?? (width - imageWidth) / 2),
+      y: (fixed ? 0 : box.top) + (offsetY ?? (height - imageHeight) / 2),
+      width: imageWidth,
+      height: imageHeight
+    };
+  }
+
+  function putStyle(element, property, value) {
+    if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
+  }
+
+  function removeFrost(element) {
+    element.removeAttribute(surfaceMarker);
+    element.style.removeProperty(offsetProp);
+  }
+
+  const luma = (r, g, b) => .2126 * r + .7152 * g + .0722 * b;
+  const linear = Array.from({length: 256}, (_, value) => {
+    const channel = value / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  });
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+  function wallpaperTints(texture, tone) {
+    const {pixels, width, height} = texture;
+    const light = tone === 'light';
+    const backdrop = light ? 255 : 0;
+    const points = [];
+    const step = Math.max(1, Math.floor(Math.max(width, height) / 55));
+    for (let row = 0; row < height; row += step) {
+      for (let column = 0; column < width; column += step) {
+        const i = 4 * (row * width + column);
+        const opacity = pixels[i + 3] / 255;
+        points.push([0, 1, 2].map(channel => Math.round(pixels[i + channel] * opacity + backdrop * (1 - opacity))));
+      }
+    }
+    const mean = [0, 1, 2].map(channel => points.reduce((sum, pixel) => sum + pixel[channel], 0) / points.length);
+    const neutral = luma(...mean);
+    const rgba = (tint, alpha) => `rgba(${tint.join(',')},${alpha})`;
+    const palette = (base, strength) => mean.map(value =>
+      Math.round(clamp(base + strength * (value - neutral), light ? 180 : 10, light ? 254 : 86)));
+
+    function fit(tint, minimum, limit) {
+      let low = minimum;
+      let high = .96;
+      for (let trial = 0; trial < 7; trial++) {
+        const alpha = (low + high) / 2;
+        const readable = points.every(pixel => {
+          const channels = pixel.map((value, index) => linear[Math.round(value * (1 - alpha) + tint[index] * alpha)]);
+          const blended = luma(...channels);
+          return light ? blended >= limit : blended <= limit;
+        });
+        if (readable) high = alpha;
+        else low = alpha;
+      }
+      return {tint, alpha: Math.ceil(high * 100) / 100};
+    }
+
+    const bubble = fit(palette(light ? 225 : 27, .34), .52, light ? .29 : .16);
+    const control = fit(palette(light ? 244 : 17, .28), .64, light ? .37 : .117);
+    return {
+      bubble: rgba(bubble.tint, bubble.alpha),
+      control: rgba(control.tint, control.alpha),
+      composer: rgba(palette(light ? 245 : 16, .24), light ? .58 : .60),
+      rim: makeRimTexture(texture, backdrop, bubble)
+    };
+  }
+
+  function makeRimTexture(texture, backdrop, {tint, alpha}) {
+    const {width, height, original, pixels} = texture;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return '';
+    const edge = context.createImageData(width, height);
+    const light = backdrop === 255;
+    const [red, green, blue] = light ? [51, 61, 76] : [232, 238, 250];
+    const low = light ? .11 : .12;
+    const high = light ? .43 : .46;
+    const onBase = (value, opacity) => value * opacity + backdrop * (1 - opacity);
+    for (let i = 0; i < original.length; i += 4) {
+      const sourceAlpha = original[i + 3] / 255;
+      const blurAlpha = pixels[i + 3] / 255;
+      const source = luma(
+        linear[Math.round(onBase(original[i], sourceAlpha))],
+        linear[Math.round(onBase(original[i + 1], sourceAlpha))],
+        linear[Math.round(onBase(original[i + 2], sourceAlpha))]
+      );
+      const fillChannel = channel => linear[Math.round(onBase(pixels[i + channel], blurAlpha) * (1 - alpha) + tint[channel] * alpha)];
+      const fill = luma(fillChannel(0), fillChannel(1), fillChannel(2));
+      const contrast = (Math.max(source, fill) + .05) / (Math.min(source, fill) + .05);
+      const t = clamp((contrast - 1.12) / .57, 0, 1);
+      const opacity = high - (high - low) * (t * t * (3 - 2 * t));
+      edge.data[i] = red;
+      edge.data[i + 1] = green;
+      edge.data[i + 2] = blue;
+      edge.data[i + 3] = Math.round(255 * opacity);
+    }
+    context.putImageData(edge, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  function trackMessageFade(root) {
+    const scroll = root.querySelector('.chat-scroll-area');
+    const footer = root.querySelector('.legacy-bottom-bar');
+    const input = footer?.querySelector('.chat-input-bar');
+    const overlapMarker = 'data-im-composer-overlap';
+    const overlapProp = '--im-composer-overlap';
+    const properties = ['--im-composer-fade-start', '--im-composer-fade-mid',
+      '--im-composer-fade-end', '--im-scroll-end-pad'];
+    function reset() {
+      for (const property of properties) scroll?.style.removeProperty(property);
+    }
+    function setOverlap(value) {
+      if (value > 0) {
+        putStyle(footer, overlapProp, `${value}px`);
+        if (!footer.hasAttribute(overlapMarker)) footer.setAttribute(overlapMarker, '');
+      } else {
+        footer.removeAttribute(overlapMarker);
+        footer.style.removeProperty(overlapProp);
+      }
+    }
+    function measure() {
+      if (!scroll || !footer || !input) return;
+      const oldOverlap = parseFloat(footer.style.getPropertyValue(overlapProp)) || 0;
+      const oldPadding = scroll.style.getPropertyValue(properties[3]);
+      const distance = scroll.scrollHeight - scroll.clientHeight;
+      const atEnd = distance > 2 && distance - scroll.scrollTop <= 2;
+      const rootStyle = getComputedStyle(root);
+      const scrollStyle = getComputedStyle(scroll);
+      const footerStyle = getComputedStyle(footer);
+      const roomBox = root.getBoundingClientRect();
+      let scrollBox = scroll.getBoundingClientRect();
+      let footerBox = footer.getBoundingClientRect();
+      let inputBox = input.getBoundingClientRect();
+      const inFlow = scroll.parentElement === root && footer.parentElement === root &&
+        rootStyle.display === 'flex' && rootStyle.flexDirection === 'column' &&
+        Number(scrollStyle.flexGrow) > 0 && !['absolute', 'fixed'].includes(scrollStyle.position) &&
+        !['absolute', 'fixed'].includes(footerStyle.position) &&
+        footerStyle.getPropertyValue('--im-flow-composer').trim() === 'on';
+      // The flex lane grows by the same amount as the footer's negative margin.
+      // Keep the footer in flow so its bottom stays where Roche placed it.
+      const adjacent = Math.abs(footerBox.top - (scrollBox.bottom - oldOverlap)) <= 8;
+      const docked = Math.abs(footerBox.bottom - roomBox.bottom) <= 36;
+      const overlap = inFlow && adjacent && docked && scrollBox.height >= 140 && inputBox.height
+        ? Math.round(footerBox.height) : 0;
+      if (overlap !== oldOverlap) {
+        setOverlap(overlap);
+        scrollBox = scroll.getBoundingClientRect();
+        footerBox = footer.getBoundingClientRect();
+        inputBox = input.getBoundingClientRect();
+      }
+      if (!scrollBox.height || !inputBox.height || inputBox.top >= scrollBox.bottom ||
+          inputBox.top - scrollBox.top < Math.min(145, scrollBox.height * .42)) {
+        reset();
+        if (atEnd && (oldPadding || overlap !== oldOverlap)) scroll.scrollTop = scroll.scrollHeight;
+        return;
+      }
+      const inputTop = inputBox.top - scrollBox.top;
+      const inputBottom = inputTop + inputBox.height;
+      const footerBottom = footerBox.bottom - scrollBox.top;
+      const stop = Math.round(clamp(clamp(footerBottom, inputBottom + 16, inputBottom + 56), 1, scrollBox.height));
+      const start = Math.round(clamp(inputTop - 19, 0, stop - 1));
+      const mid = Math.round(clamp(inputTop + inputBox.height * .68, start, stop));
+      const pad = Math.round(Math.max(24, scrollBox.height - start + 8));
+      [start, mid, stop, pad].forEach((value, index) =>
+        putStyle(scroll, properties[index], `${Math.round(value)}px`));
+      if (atEnd && (oldPadding !== `${pad}px` || overlap !== oldOverlap)) scroll.scrollTop = scroll.scrollHeight;
+    }
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    if (scroll) resize?.observe(scroll);
+    if (input) resize?.observe(input);
+    if (footer) resize?.observe(footer);
+    measure();
+    return {
+      matches: () => scroll === root.querySelector('.chat-scroll-area') &&
+        footer === root.querySelector('.legacy-bottom-bar') && input === footer?.querySelector('.chat-input-bar'),
+      measure,
+      dispose() {
+        resize?.disconnect();
+        if (footer) setOverlap(0);
+        reset();
+      }
+    };
+  }
+
+  function makeFrostController(root, state) {
+    const targets = new Map();
+    const visible = new Set();
+    const painted = new Set();
+    const scrollArea = root.querySelector('.chat-scroll-area');
+    const gestures = new AbortController();
+    const touches = new Set();
+    const quietPeriod = 160;
+    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(requestFrost) : null;
+    const intersections = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && targets.has(entry.target)) visible.add(entry.target);
+        else visible.delete(entry.target);
+      }
+      requestFrost(false);
+    }, {root: scrollArea || root, rootMargin: '240px 0px'}) : null;
+    resized?.observe(root);
+    let frame = 0;
+    let disposed = false;
+    let chromeDirty = true;
+    let previousWall;
+    const quotesEnabled = () => getComputedStyle(root).getPropertyValue('--im-quote-glass').trim() === 'on';
+    let showQuotes;
+    let scanPending = false;
+    let scanTimer = 0;
+    let scanFrame = 0;
+    let scrollSettlesAt = 0;
+
+    function refreshTargets() {
+      scanPending = false;
+      const next = new Map();
+      for (const text of root.querySelectorAll(receivedText)) {
+        next.set(text.matches(translatedText) ? text.firstElementChild : text, 'bubble');
+      }
+      for (const voice of root.querySelectorAll(receivedVoice)) next.set(voice, 'bubble');
+      for (const card of root.querySelectorAll(receivedCards)) next.set(card, 'card');
+      for (const control of root.querySelectorAll(controls)) next.set(control, 'control');
+      showQuotes = quotesEnabled();
+      if (showQuotes) {
+        for (const element of root.querySelectorAll(quote)) next.set(element, 'quote');
+      }
+
+      for (const target of targets.keys()) {
+        if (next.has(target)) continue;
+        intersections?.unobserve(target);
+        resized?.unobserve(target);
+        visible.delete(target);
+        if (painted.delete(target)) removeFrost(target);
+        targets.delete(target);
+      }
+      for (const [target, kind] of next) {
+        if (targets.has(target)) continue;
+        targets.set(target, kind);
+        if (kind === 'control') {
+          visible.add(target);
+          resized?.observe(target);
+        } else if (intersections) intersections.observe(target);
+        else visible.add(target);
+      }
+      requestFrost();
+    }
+
+    function drawFrost() {
+      frame = 0;
+      if (disposed || document.hidden || !root.isConnected) return;
+      const wall = wallpaperBounds(root, state.image);
+      if (!wall) {
+        previousWall = undefined;
+        return;
+      }
+      const layoutChanged = !previousWall || ['x', 'y', 'width', 'height'].some(key => wall[key] !== previousWall[key]);
+      const paintChrome = chromeDirty || layoutChanged;
+      previousWall = wall;
+      chromeDirty = false;
+
+      const positions = [];
+      for (const target of visible) {
+        const kind = targets.get(target);
+        if (!kind || !root.contains(target)) continue;
+        // A chat scroll moves messages; fixed room controls stay over the same wallpaper.
+        if (!paintChrome && kind === 'control' && !scrollArea?.contains(target)) continue;
+        const bounds = target.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) continue;
+        let x = bounds.left;
+        let y = bounds.top;
+        if (kind === 'bubble' || kind === 'quote') {
+          const shape = getComputedStyle(target, '::before');
+          if (shape.content === 'none' || !shape.getPropertyValue('--im-joined-shape').trim()) continue;
+          x += target.clientLeft + (parseFloat(shape.left) || 0);
+          y += target.clientTop + (parseFloat(shape.top) || 0);
+        }
+        positions.push({target, kind, x, y});
+      }
+
+      putStyle(root, sizeProp, `${wall.width.toFixed(2)}px ${wall.height.toFixed(2)}px`);
+      for (const {target, kind, x, y} of positions) {
+        putStyle(target, offsetProp, `${(wall.x - x).toFixed(2)}px ${(wall.y - y).toFixed(2)}px`);
+        if (!painted.has(target)) {
+          target.setAttribute(surfaceMarker, kind);
+          painted.add(target);
+        }
+      }
+    }
+
+    function requestFrost(includeChrome = true) {
+      if (includeChrome) chromeDirty = true;
+      if (!frame && !disposed) frame = requestAnimationFrame(drawFrost);
+    }
+
+    function flushScan() {
+      clearTimeout(scanTimer);
+      scanTimer = 0;
+      if (!scanPending || touches.size || document.hidden) return;
+      const remaining = scrollSettlesAt - performance.now();
+      if (remaining > 0) {
+        scanTimer = setTimeout(flushScan, Math.ceil(remaining));
+        return;
+      }
+      scanPending = false;
+      refreshTargets();
+    }
+
+    const gestureOptions = {capture: true, passive: true, signal: gestures.signal};
+    root.addEventListener('scroll', event => {
+      if (scrollArea && (event.target === scrollArea || scrollArea.contains(event.target))) {
+        scrollSettlesAt = performance.now() + quietPeriod;
+        requestFrost(false);
+      } else {
+        requestFrost();
+      }
+    }, gestureOptions);
+    root.addEventListener('touchstart', event => {
+      if (scrollArea?.contains(event.target)) {
+        for (const touch of event.changedTouches) touches.add(touch.identifier);
+      }
+    }, gestureOptions);
+    function endTouches(event) {
+      const hadTouches = touches.size > 0;
+      for (const touch of event.changedTouches) touches.delete(touch.identifier);
+      if (hadTouches && !touches.size) {
+        scrollSettlesAt = performance.now() + quietPeriod;
+        flushScan();
+      }
+    }
+    document.addEventListener('touchend', endTouches, gestureOptions);
+    document.addEventListener('touchcancel', endTouches, gestureOptions);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        touches.clear();
+        return;
+      }
+      flushScan();
+    }, {signal: gestures.signal});
+    const changes = new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList' || record.attributeName === 'class')) {
+        scanPending = true;
+        if (!scanTimer && !scanFrame && !touches.size) {
+          scanFrame = requestAnimationFrame(() => {
+            scanFrame = 0;
+            flushScan();
+          });
+        }
+      }
+      requestFrost();
+    });
+    changes.observe(root, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden']});
+    putStyle(root, textureProp, `url("${state.texture.url}")`);
+    refreshTargets();
+    let paintedTone;
+    return {
+      matches() { return scrollArea === root.querySelector('.chat-scroll-area'); },
+      request() {
+        if (paintedTone !== state.tone) {
+          paintedTone = state.tone;
+          const {materials} = state.texture;
+          if (!materials.has(paintedTone)) materials.set(paintedTone, wallpaperTints(state.texture, paintedTone));
+          const tints = materials.get(paintedTone);
+          putStyle(root, washProp, tints.bubble);
+          putStyle(root, controlWashProp, tints.control);
+          putStyle(root, composerWashProp, tints.composer);
+          if (tints.rim) putStyle(root, rimProp, `url("${tints.rim}")`);
+          else root.style.removeProperty(rimProp);
+        }
+        if (showQuotes !== quotesEnabled()) refreshTargets();
+        else requestFrost();
+      },
+      dispose() {
+        disposed = true;
+        cancelAnimationFrame(frame);
+        cancelAnimationFrame(scanFrame);
+        clearTimeout(scanTimer);
+        gestures.abort();
+        changes.disconnect();
+        intersections?.disconnect();
+        resized?.disconnect();
+        for (const target of painted) removeFrost(target);
+        root.style.removeProperty(sizeProp);
+        root.style.removeProperty(textureProp);
+        root.style.removeProperty(rimProp);
+        root.style.removeProperty(washProp);
+        root.style.removeProperty(controlWashProp);
+        root.style.removeProperty(composerWashProp);
+      }
+    };
+  }
+
+  function applyWallpaper(root, state) {
+    if (aborter.signal.aborted || !root.isConnected || wallpapers.get(root) !== state || !state.ready) return;
+    const width = root.clientWidth;
+    // Keyboard and address-bar motion can change height during a scroll.
+    // Keep the wallpaper tone until the wallpaper or viewport width changes.
+    if (width && root.clientHeight && (state.sampleWidth === null || Math.abs(width - state.sampleWidth) > 24)) {
+      state.sampleWidth = width;
+      state.brightness = sampleWallpaper(root, state.image);
+    }
+    state.tone = state.brightness === null
+      ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : (state.brightness >= state.threshold ? 'light' : 'dark');
+    if (root.getAttribute(wallpaperMarker) !== state.tone) root.setAttribute(wallpaperMarker, state.tone);
+    if (state.glass && !state.glass.matches()) {
+      state.glass.dispose();
+      state.glass = null;
+    }
+    if (state.texture && !state.glass) state.glass = makeFrostController(root, state);
+    state.glass?.request();
+  }
+
+  function clearWallpaper(root) {
+    wallpapers.get(root)?.glass?.dispose();
+    wallpapers.delete(root);
+    root.removeAttribute(wallpaperMarker);
+  }
+
+  function syncWallpapers() {
+    wallpaperFrame = 0;
+    const roots = document.querySelectorAll(rootSelector);
+    for (const [root, fade] of themeRoots) {
+      if (root.matches(rootSelector) && root.isConnected) continue;
+      clearWallpaper(root);
+      fade.dispose();
+      root.removeAttribute(themeMarker);
+      themeRoots.delete(root);
+    }
+    for (const root of roots) {
+      const style = getComputedStyle(root);
+      const isTheme = Boolean(style.getPropertyValue('--im-glass').trim() && style.getPropertyValue('--im-blue').trim());
+      if (!isTheme) {
+        clearWallpaper(root);
+        themeRoots.get(root)?.dispose();
+        root.removeAttribute(themeMarker);
+        themeRoots.delete(root);
+        continue;
+      }
+      let fade = themeRoots.get(root);
+      if (!fade?.matches()) {
+        fade?.dispose();
+        fade = trackMessageFade(root);
+        themeRoots.set(root, fade);
+        root.setAttribute(themeMarker, '');
+      }
+      fade.measure();
+      const isAutomatic = style.getPropertyValue('--im-wallpaper-mode').trim().toLowerCase() === 'auto' &&
+        style.getPropertyValue('--im-theme-mode').trim().replace(/\s+/g, ' ').toLowerCase() === 'light dark' &&
+        !['light', 'dark'].includes(root.getAttribute('data-im-appearance'));
+      const url = isAutomatic ? readWallpaper(root, style) : '';
+      if (!url) {
+        clearWallpaper(root);
+        continue;
+      }
+      const configured = style.getPropertyValue('--im-wallpaper-threshold').trim();
+      const value = Number(configured);
+      const threshold = configured && value >= 0 && value <= 1 ? value : .55;
+      let state = wallpapers.get(root);
+      if (state?.url === url) {
+        state.threshold = threshold;
+        applyWallpaper(root, state);
+        continue;
+      }
+      clearWallpaper(root);
+      state = {url, threshold, ready: false, sampleWidth: null, brightness: null};
+      wallpapers.set(root, state);
+      loadWallpaper(url).then(({image, texture}) => {
+        if (aborter.signal.aborted || !root.isConnected || wallpapers.get(root) !== state) return;
+        state.image = image;
+        state.texture = texture;
+        state.ready = true;
+        applyWallpaper(root, state);
+      }, () => {
+        if (wallpapers.get(root) === state) wallpapers.delete(root);
+      });
+    }
+  }
+
+  function requestWallpaperSync() {
+    if (!wallpaperFrame && !aborter.signal.aborted) wallpaperFrame = requestAnimationFrame(syncWallpapers);
+  }
+
+  function onMedia(event) {
+    const target = event.target;
+    if (!target.matches?.(playerSelector)) return;
+    if (event.type === 'playing') {
+      if (player !== target) mark(null);
+      player = target;
+      requestSync();
+    } else if (player === target) {
+      player = null;
+      mark(null);
+    }
+  }
+
+  for (const name of ['playing', 'waiting', 'pause', 'ended', 'error', 'emptied', 'abort']) {
+    document.addEventListener(name, onMedia, listen);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) mark(null);
+    else {
+      if (player) requestSync();
+      requestWallpaperSync();
+    }
+  }, listen);
+  window.addEventListener('resize', requestWallpaperSync, {signal: aborter.signal});
+  window.visualViewport?.addEventListener('resize', requestWallpaperSync, {signal: aborter.signal});
+  const observer = new MutationObserver(records => {
+    if (player && !player.isConnected) {
+      player = null;
+      mark(null);
+    } else if (player) requestSync();
+    const watched = `${rootSelector}, style, link[rel="stylesheet"], .chat-scroll-area, ${footerSelector}`;
+    if (records.some(record => record.target.matches?.('style') ||
+      (record.attributeName === 'style' && (record.target === document.documentElement || record.target === document.body)) ||
+      (record.type === 'characterData' && record.target.parentElement?.matches('style')))) {
+      requestWallpaperSync();
+      return;
+    }
+    if (records.some(record => (record.attributeName !== 'style' || !record.target.matches?.('.chat-scroll-area')) &&
+      (record.target.matches?.(watched) ||
+      (record.attributeName === 'class' && record.target.querySelector?.(rootSelector)) ||
+      [...record.addedNodes, ...record.removedNodes].some(node => node.matches?.(watched) || node.querySelector?.(watched))))) {
+      requestWallpaperSync();
+    }
+  });
+  observer.observe(document.documentElement, {childList: true, subtree: true, attributes: true, characterData: true,
+    attributeFilter: ['style', 'class', 'data-im-appearance']});
+
+  window[slot] = {dispose() {
+    aborter.abort();
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(wallpaperFrame);
+    for (const [root, fade] of themeRoots) {
+      clearWallpaper(root);
+      fade.dispose();
+      root.removeAttribute(themeMarker);
+    }
+    themeRoots.clear();
+    wallpaperCache.clear();
+    pendingWallpapers.clear();
+    glassStyle.remove();
+    mark(null);
+    delete window[slot];
+  }};
+  window.RochePlugin?.register({id, name, version});
+  if (player) requestSync();
+  requestWallpaperSync();
+})();
