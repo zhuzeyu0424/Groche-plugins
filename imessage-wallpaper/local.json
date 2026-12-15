@@ -1,8 +1,8 @@
 {
   "id": "roche-imessage-voice-motion",
   "name": "iMessage 稳定壁纸毛玻璃与全段语音",
-  "version": "0.4.7",
-  "description": "壁纸模式下，正在输入的三点气泡和两个小圆尾随所在位置取色，保留原动画和固定日夜配色。",
-  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.7/plugin.js",
-  "hash": "f3b8e82718b4ec402f2f400656ba3919e2692d4f9a23a5e0ae73759537c3c9b5"
+  "version": "0.4.8",
+  "description": "收到新消息时只更新受影响的消息，滑动时复用气泡形状，减少气泡和正在输入提示的重复绘制。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.8/plugin.js",
+  "hash": "838cc6945d90898a5f2d946358a3d9c00f07272c86bd6b9989a7c9a0f05e0637"
 }
