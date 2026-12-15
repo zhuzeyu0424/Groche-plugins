@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.12 */
+/* Roche reference enhancement 0.7.13 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -635,6 +635,8 @@ function referenceVisibleHead(scene,view,person,parts,singlePerson){
   const portrait=view==='selfie'||/\b(?:selfie|portrait|head[- ]and[- ]shoulders|waist[- ]up|chest[- ]up)\b|自拍|人像|肖像/i.test(scene);
   if(singlePerson&&faceVisible.test(scene))return true;
   if(singlePerson&&portrait&&(cues.some(cue=>cue.trim())||parts.some(part=>['eyes','mask','hair'].includes(part))))return true;
+  // A gaze supplied for the person holding an object does not put a head in a hand detail.
+  if(parts.includes('hands')&&parts.every(part=>['hands','tattoo','clothes'].includes(part)))return false;
 
   // A person's gaze or expression can confirm they are visible in an ordinary scene.
   // A single listed detail continues to describe a crop when the caption is vague.
@@ -676,6 +678,8 @@ function referenceShotDirection(shot,names=[]){
   if(!shot)return '';
   const allowed=new Set(names.map(name=>name.normalize('NFKC').toLowerCase()));
   const people=shot.people.filter(person=>allowed.has(person.name.toLowerCase()));
+  if(people.length&&people.every(person=>person.parts.includes('hands')&&person.parts.every(part=>['hands','tattoo','clothes'].includes(part))))
+    return 'Current shot guidance: '+JSON.stringify({view:shot.view,people})+'\nKeep the close crop on the hands and their gesture. Leave the head outside the frame.';
   return 'Current shot guidance: '+JSON.stringify({view:shot.view,people})+
     '\nFollow the scene for each visible person’s action, gaze, expression and head angle. Use the stated viewpoint where it agrees with the scene. Preserve the requested crop, and keep off-camera people outside the frame.';
 }
@@ -689,7 +693,19 @@ function referenceExplicitParts(scene){
     tattoo:/\b(?:tattoo[- ]only|close[- ]up of (?:[\w’']+ )?(?:his |her |their |the )?tattoo)\b|只拍纹身|纹身特写/i,
     mask:/\b(?:mask[- ]only|close[- ]up of (?:his |her |their |the |a |an )?(?:mask|balaclava))\b|只拍面罩|面罩特写/i
   };
-  return Object.keys(crops).filter(part=>crops[part].test(text));
+  const parts=Object.keys(crops).filter(part=>crops[part].test(text));
+  if(!parts.length&&referencePartialHand(text))parts.push('hands');
+  if(parts.includes('hands')&&!parts.includes('tattoo')&&/\b(?:tattoo(?:s|ed)?|ink lines)\b|纹身/i.test(text)&&
+     !/\b(?:no|without|hidden|covered) (?:visible )?tattoos?\b|无纹身|没有纹身/i.test(text))parts.push('tattoo');
+  return parts;
+}
+
+const referenceFullFrameExclusion=/\bno (?:people|person|humans?) in (?:the )?full[- ]frame\b/gi;
+function referencePartialHand(text){
+  return text.search(referenceFullFrameExclusion)>=0&&
+    /\b(?:hands?|wrist)\b|手部|手腕/i.test(text)&&
+    /\b(?:wrist|fingers?|thumb|(?:male|female|his|her|human) hands?|tattoo(?:s|ed)?)\b|手部特写|手腕/i.test(text)&&
+    !/\b(?:(?:no|without) (?:visible )?(?:hands?|body parts?)|selfie|portrait|visible face|face (?:is )?(?:clearly )?visible)\b/i.test(text);
 }
 
 function referenceSceneCast(raw) {
@@ -1716,7 +1732,10 @@ function resolveScopedReference(store,hit,profiles){
   const {targets:named,duplicate}=matchesIn(visible,directSelfie?contactId:'');
   const onlyMentionedOffCamera=person=>!named.includes(person)&&referenceNameMentions(scene.normalize('NFKC'),names(person)).length>0;
   let targets=[...named];
-  const excludesPerson=/\b(no people|no person|no humans|without people|empty scene|landscape only)\b|无人|没有人物|纯风景/i.test(scene);
+  // A full-body exclusion is compatible with a visible hand. Still respect
+  // independent no-person instructions, including when old cast tags remain.
+  const visibilityText=referencePartialHand(scene)?scene.replace(referenceFullFrameExclusion,' '):scene;
+  const excludesPerson=/\b(no people|no person|no humans|without people|empty scene|landscape only)\b|无人|没有人物|纯风景/i.test(visibilityText);
   const sceneData=referenceSceneData(hit);
   function resolveLabels(labels){
     const matches=labels.map(label=>people.filter(person=>[...names(person),...roles(person,true)].some(name=>name.toLowerCase()===label.normalize('NFKC').toLowerCase())));
@@ -2108,7 +2127,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.12';
+  const ID='roche-reference-plus', VERSION='0.7.13';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='native', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
