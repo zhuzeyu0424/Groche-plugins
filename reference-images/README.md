@@ -1,11 +1,11 @@
-# 锁脸多图参考 0.7.11
+# 锁脸多图参考 0.7.12
 
-[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.11)
+[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.7.12)
 
-线上私聊可用当前会话身份解析 `main character` 和 `user`，并识别角色姓名中的引号昵称及人物设定里明确填写的姓名、昵称和代号。单人自拍有重名角色时，优先使用画面中同名的本对话角色。
+默认沿用生图接口的返回格式，不再自动追加 response_format。收到图片链接后仍会尝试下载并交给 Roche 保存。之前手动选择的保存方式会保留。若接口提示不支持 response_format，可在「管理人物与画风参考 → 接口兼容设置 → 生成图片保存方式」选择「沿用接口返回格式」。
 
-露发画面在多人参考名额有限时优先使用发型图，或保留第二张人物图。线下抓拍沿用本轮动作、镜头和表情，开放部分采用较克制的颜色、自然肤色和生活光线。
+线上明确为无人场景的请求使用精简拍法，保留原场景和拍摄视角。人物参考选择和线下拍法不变。
 
-生成记录显示请求实际携带的图片张数和上传字段。隔离测试验证了人物选择、参考图提交和提示词，实际成图仍由使用的模型生成。
+遇到 HTTP 400 或 422 时，「生成记录」优先显示可识别的报错字段或原因。记录不保存接口返回的原始报错内容。插件不会自动重发生图请求。
 
-[0.7.10 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.10/plugin.json)
+[0.7.11 固定安装链接](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.7.11/plugin.json)
