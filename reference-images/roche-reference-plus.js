@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.11 */
+/* Roche reference enhancement 0.7.12 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -536,9 +536,9 @@ function createRocheReferenceUI(engine, bridge) {
     const field = el('select', null, { id: 'rr-field' }); field.append(el('option', 'image — FoxAPI 文档中的写法', { value: 'image' }), el('option', 'image[] — 部分兼容站的多图写法', { value: 'image[]' })); field.value = config.oaiReferenceImageField === 'image[]' ? 'image[]' : 'image';
     field.addEventListener('change', async () => { const old = config.oaiReferenceImageField; try { await bridge.saveField?.(field.value); config.oaiReferenceImageField = field.value; setStatus('接口图片字段已保存。'); } catch (_) { field.value = old || 'image'; setStatus('字段未保存，请重试。', true); } });
     adapterBox.append(el('label', '图片上传字段', { class: 'rr-field', for: 'rr-field' }), field, el('p', '沿用生图配置中的地址、模型和密钥。不会自动探测、试扣费或失败重发。换站后按该站文档选择字段。', { class: 'rr-help' })); if(bridge.saveResultMode){
-      const format=el('select',null,{id:'rr-result-mode'});format.append(el('option','优先返回图片数据（推荐）',{value:'embedded'}),el('option','沿用接口返回格式',{value:'native'}));format.value=bridge.resultMode?.()||'embedded';
-      format.addEventListener('change',async()=>{const old=bridge.resultMode?.()||'embedded';try{await bridge.saveResultMode(format.value);setStatus('图片保存方式已保存。');}catch{format.value=old;setStatus('保存失败，请重试。',true);}});
-      adapterBox.append(el('label','生成图片保存方式',{class:'rr-field',for:'rr-result-mode'}),format,el('p','直接返回图片数据，交给 Roche 保存并上传到已配置的图床。兼容站若明确报 response_format 不支持，可改为沿用接口格式；不会自动重发付费请求。外部链接下载失败会提示。',{class:'rr-help'}));
+      const format=el('select',null,{id:'rr-result-mode'});format.append(el('option','沿用接口返回格式',{value:'native'}),el('option','优先返回图片数据',{value:'embedded'}));format.value=bridge.resultMode?.()||'native';
+      format.addEventListener('change',async()=>{const old=bridge.resultMode?.()||'native';try{await bridge.saveResultMode(format.value);setStatus('图片保存方式已保存。');}catch{format.value=old;setStatus('保存失败，请重试。',true);}});
+      adapterBox.append(el('label','生成图片保存方式',{class:'rr-field',for:'rr-result-mode'}),format,el('p','默认沿用接口返回格式。收到图片链接后仍会尝试下载，交给 Roche 保存。仅在接口支持 response_format 且需要直接返回图片数据时选择第二项。失败后不会自动重发生图请求。',{class:'rr-help'}));
     }body.append(adapterBox);
     const testBox = el('details', null, { class: 'rr-section' }), testPrompt = el('textarea', null, { 'aria-label': '测试场景', placeholder: '例如：这个人在窗边喝咖啡，半身自然光照片。', id: 'rr-test-prompt' });
     const result = el('img', null, { class: 'rr-image', alt: '本次测试生成结果' }); result.hidden = true;
@@ -871,7 +871,7 @@ function createOfflineImageCheck({report,prepareRequest}) {
 
 // Return embedded pixels to Roche so its existing local save / ImgBB path applies.
 // No generation retries and no new image hosting service.
-function createReferenceResultTransport({fetchBase,mode=()=> 'embedded',notify=()=>{}}){
+function createReferenceResultTransport({fetchBase,mode=()=> 'native',notify=()=>{}}){
   const encode=buffer=>{const a=new Uint8Array(buffer);let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return btoa(s);};
   const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
   const imageRoute=url=>{try{return /\/images\/(edits|generations)\/?$/.test(new URL(url,location.href).pathname);}catch{return false;}};
@@ -893,7 +893,8 @@ function createReferenceResultTransport({fetchBase,mode=()=> 'embedded',notify=(
     const model=String(body instanceof FormData?body.get('model'):body?.model||'');
     // Official GPT Image returns base64 natively and rejects response_format.
     const official=new URL(target,location.href).hostname==='api.openai.com';
-    const change=mode()==='embedded'&&/^(gpt-image|dall-e)(?:[- .]|$)/i.test(model)&&(!official||/^dall-e/i.test(model));
+    const hasFormat=body instanceof FormData?body.has('response_format'):Object.hasOwn(body,'response_format');
+    const change=!hasFormat&&mode()==='embedded'&&/^(gpt-image|dall-e)(?:[- .]|$)/i.test(model)&&(!official||/^dall-e/i.test(model));
     if(!change)return {input,init,url,headers,envelope};
     if(body instanceof FormData){const copy=new FormData();for(const [k,v] of body)copy.append(k,v);body=copy;body.set('response_format','b64_json');}
     else body={...body,response_format:'b64_json'};
@@ -963,21 +964,25 @@ const REFERENCE_PHOTO_STYLES = Object.freeze({
   },
   snapshot: {
     label: '手机随手拍',
+    emptyPrompt: 'Handheld phone snapshot, available light, informal framing and natural colour.',
     hint: '正在做事的一瞬间，日常光线和随手取景。',
     prompt: 'An everyday handheld phone photo, caught during one action already implied by the scene. Let the posture, hands and eye line show the action in progress. Use the location’s existing light, an informal off-center frame, normal skin texture and believable foreground depth. Slight motion softness is welcome only where something is actually moving.',
   },
   front: {
     label: '前置近拍',
+    emptyPrompt: 'Close phone shot, mild wide-angle perspective and available light.',
     hint: '手持前置镜头，脸和环境有真实的远近差。',
     prompt: 'A close phone front-camera snapshot. Use the nearest plausible viewpoint from the existing cast, with mild wide-angle perspective from arm’s length. Where the scene allows it, crop a little at the edge and leave the secondary subject occupied with their own activity. Keep faces coherent at their different distances. Any person holding the camera is visible only if already part of the depicted scene.',
   },
   flash: {
     label: '暗处闪光',
+    emptyPrompt: 'Phone snapshot in low light, subtle flash falloff where consistent with the scene.',
     hint: '环境偏暗，近处照亮，背景自然落暗。',
     prompt: 'An unretouched phone snapshot in available low light. If consistent with the scene’s lighting, a small on-camera flash lights nearby skin and fabric with quick falloff into a dark background. A little highlight clipping or shadow noise is enough. Capture the interrupted moment; avoid a staged studio flash arrangement.',
   },
   bystander: {
     label: '旁人抓拍',
+    emptyPrompt: 'Casual off-centre phone photo, existing light and an unobstructed view of the subject.',
     hint: '侧后方视角，允许前景遮挡，人物继续做自己的事。',
     prompt: 'An informal phone photo taken from a bystander’s plausible position. Use a slight side or over-the-shoulder angle if the scene leaves the angle open. A nearby sleeve, chair or table edge may partly enter the frame if already plausible in this setting. Let the subjects stay engaged in their activity with scene-appropriate gaze and expressions.',
   },
@@ -1002,8 +1007,9 @@ function referencePhotoStyleForScene(context,value){
   return context?.channel==='offline'?offlineReferencePhotography:onlineReferencePhotoStyle(context,value);
 }
 
-function applyReferencePhotoStyle(prompt, style, usesIdentity) {
+function applyReferencePhotoStyle(prompt, style, usesIdentity, emptyScene=false) {
   if (!style?.prompt) return prompt;
+  if (emptyScene && style.emptyPrompt) return prompt+'\n\n'+style.emptyPrompt;
   const framing = 'Photography direction for this new image: ' + style.prompt +
     ' Use this direction in place of generic centered portrait framing, studio polish or default camera language. Preserve the current scene’s people, action, setting, clothing and any story-specific viewpoint or light. Avoid adding subjects or staging a portrait just to show a face.';
   const identity = usesIdentity
@@ -1058,10 +1064,49 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     if (typeof data!=='object') return false;
     return ['b64_json','b64','base64','image_base64','image','url','image_url','imageUrl','output_url','data','images','output','result','results','candidates','content','parts','inlineData','inline_data'].some(k=>hasImage(data[k],depth+1));
   }
-  const responseHelp={400:'接口拒绝了请求参数',401:'生图接口认证失败，请检查生图配置的接口地址和 API Key',403:'接口拒绝请求',404:'接口或模型不可用',413:'参考图超过接口大小限制',429:'请求频率或额度受限'};
-  function responseError(response){
+  const responseHelp={401:'生图接口认证失败，请检查生图配置的接口地址和 API Key',403:'接口拒绝请求',404:'接口或模型不可用',413:'参考图超过接口大小限制',429:'请求频率或额度受限'};
+  // Provider messages may echo credentials, signed URLs, or the entire prompt.
+  // Only report known field names and fixed summaries. Leave Roche's response intact.
+  async function rejectionDetail(response){
+    if(!response.body||Number(response.headers.get('content-length'))>65536)return '';
+    let reader;
+    try{
+      reader=response.clone().body.getReader();
+      const decoder=new TextDecoder();
+      let text='',bytes=0;
+      while(true){
+        const {done,value}=await reader.read();
+        if(done)break;
+        bytes+=value.length;
+        if(bytes>65536)return '';
+        text+=decoder.decode(value,{stream:true});
+      }
+      text+=decoder.decode();
+      let data;
+      try{data=JSON.parse(text);}catch{if(/^\s*</.test(text))return '';}
+      const err=data?.error??(Array.isArray(data?.detail)?data.detail[0]:data);
+      const reason=[err?.message,err?.msg,err?.code,err?.type,data?.message,data?.detail,
+        typeof err==='string'?err:!data?text:''].filter(x=>typeof x==='string').join(' ').slice(0,4096);
+      if(/content_policy|moderation_blocked|safety system|safety violations?|内容审核|安全策略/i.test(reason))return '接口提示内容审核未通过';
+      if(/insufficient_quota|insufficient balance|billing_hard_limit|余额不足|额度不足/i.test(reason))return '接口提示额度或余额不足';
+      if(/prompt.{0,30}(too long|maximum length|shorter than|at most)|string_too_long|提示词过长/i.test(reason))return '接口提示输入过长，请缩短提示词或把线上拍法设为「原样」';
+      const fields=['response_format','output_format','output_compression','input_fidelity','image_size','batch_size','negative_prompt','quality','size','model','prompt','image[]','image','background','moderation','n'];
+      const param=String(err?.param??err?.field??err?.loc?.at?.(-1)??data?.param??'').toLowerCase();
+      const field=fields.includes(param)?param:reason.toLowerCase().match(/\b(response_format|output_format|output_compression|input_fidelity|image_size|batch_size|negative_prompt|quality|size|model|prompt|image|background|moderation)\b(?:\[\])?/)?.[0];
+      if(!field)return '';
+      const unsupported=/unsupported|not supported|does not support|unknown parameter|unrecognized|unexpected|不支持|未知参数/i.test(reason);
+      const hint=field==='response_format'&&unsupported?'，请在「接口兼容设置」选「沿用接口返回格式」':'';
+      return (err?.code==='unsupported_parameter'&&param===field?'接口不支持参数 ':'接口报错涉及 ')+field+hint;
+    }catch{return '';}
+    finally{reader?.cancel().catch(()=>{});}
+  }
+  async function responseError(response){
     const code=response.status;
-    if(response.headers.get('x-ai-proxy-error')==='true'&&response.ok)return '生图代理报告错误（HTTP '+code+'）';
+    const proxy=response.headers.get('x-ai-proxy-error')==='true';
+    if(code===400||code===422||proxy&&response.ok){
+      const detail=await rejectionDetail(response);
+      return (proxy?'生图代理 · ':'')+'HTTP '+code+' · '+(detail||'请求被拒，未识别出具体原因');
+    }
     return 'HTTP '+code+' · '+(responseHelp[code]||(code>=500?'生图服务出错':'接口返回错误'));
   }
   function forwarded(record,response){
@@ -1133,6 +1178,10 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     return {body,envelope,url,target,headers,req,context};
   }
   const selectedStyle=context=>photoStyle && referencePhotoStyleForScene(context,photoStyle());
+  function shotDirection(context,names){
+    if(!context?.emptyScene)return referenceShotDirection(context?.shot,names);
+    return ({pov:'First-person viewpoint.',mirror:'View reflected in a mirror.'})[context.shot?.view]||'';
+  }
   function castPrompt(prompt,context){
     if(context?.nativeLockOff)prompt=referenceSceneCast(prompt).scene;
     if(!context?.scoped||context.channel!=='online')return prompt;
@@ -1146,8 +1195,8 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
   async function styleNative(input,init,info,record,style,context){
     const form=info.body instanceof FormData;
     const existing=form?String(info.body.get('prompt')||''):info.data.prompt;
-    const cast=[castPrompt(referenceShot(existing).scene,context),referenceShotDirection(context?.shot,context?.visibleNames)].filter(Boolean).join('\n\n');
-    const prompt=style?.prompt?applyReferencePhotoStyle(cast,style,form):cast;
+    const cast=[castPrompt(referenceShot(existing).scene,context),shotDirection(context,context?.visibleNames)].filter(Boolean).join('\n\n');
+    const prompt=style?.prompt?applyReferencePhotoStyle(cast,style,form,context?.emptyScene):cast;
     let outgoing;
     if(form){
       outgoing=new FormData();
@@ -1180,7 +1229,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         record.message+=' 本机参考保护已拦截；这不是生图站返回的错误。';
       }else if(!response.ok||response.headers.get('x-ai-proxy-error')==='true'){
         Object.assign(record,{state:'failed',stage:'interface'});
-        record.message+=' '+responseError(response)+'。';
+        record.message=(await responseError(response))+'。'+record.message;
       }else{
         let data;try{data=await response.clone().json();}catch{}
         if(hasImage(data))forwarded(record,response);
@@ -1315,8 +1364,8 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     if(!plan.references.length&&!sceneOnly)return failure('此角色的参考图为空，已停止生成。');
     const style=selectedStyle(info.context||requestContext);
     const cueNames=[...subjects.map(subject=>subject.cue?.name).filter(Boolean),...(info.context?.visibleNames||[])];
-    plan.prompt=[castPrompt(plan.prompt,info.context),referenceShotDirection(shot,cueNames)].filter(Boolean).join('\n\n');
-    if(style?.prompt)plan.prompt=applyReferencePhotoStyle(plan.prompt,style,plan.references.some(ref=>ref.role==='identity'));
+    plan.prompt=[castPrompt(plan.prompt,info.context),shotDirection(info.context||requestContext,cueNames)].filter(Boolean).join('\n\n');
+    if(style?.prompt)plan.prompt=applyReferencePhotoStyle(plan.prompt,style,plan.references.some(ref=>ref.role==='identity'),info.context?.emptyScene);
     let attachments=plan.references;
     if(plan.board){
       try{attachments=[await makeBoard(plan.references),...plan.references.filter(ref=>ref.role==='style')];}
@@ -1368,7 +1417,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         engine.report(record);
         const response=await fetchBase(base,info.req?undefined:{...init,body:requestBody,headers});
         record.httpStatus=response.status;
-        if(!response.ok||response.headers.get('x-ai-proxy-error')==='true'){record.stage='interface';throw Error(responseError(response));}
+        if(!response.ok||response.headers.get('x-ai-proxy-error')==='true'){record.stage='interface';throw Error(await responseError(response));}
         record.stage='format';
         let data;try{data=await response.clone().json();}catch{throw Error('invalid-result');}
         if(!hasImage(data))throw Error('no-image');
@@ -1378,7 +1427,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
         const details=record.stage==='interface'?error.message:record.stage==='format'?'接口已响应，返回内容没有可识别的图片':record.stage==='requesting'?'网络请求中断，接口结果未知':'本机准备请求时失败';
         if(record.stage==='requesting')record.stage='network';
         else if(record.stage==='preparing')record.stage='validation';
-        record.state='failed';record.message=decisionPrefix+details+'。未自动重发。';engine.report(record);
+        record.state='failed';record.message=details+'。未自动重发。'+decisionPrefix;engine.report(record);
         // Roche's current implementation retries most statuses without images. 403 stops that fallback locally.
         return failure(record.message);
       }
@@ -1725,6 +1774,7 @@ function resolveScopedReference(store,hit,profiles){
     excludesPerson?'本次为无人画面，使用原生场景生成':targets.length&&clearCast?'这些出镜人物没有可用的参考图，按画面生成':'未能确认出镜人物，按画面生成';
   const inactiveNote=inactive.length?'。'+inactive.join('、')+' 的原生锁脸已关闭。想继续附图，可在对应人物设置里选「只参考长相」':'';
   return {...base,subjects,descriptions,profile:subjects[0]?.profile,person:subjects[0]?.person,noIdentity:!subjects.length,
+    emptyScene:onlineChat&&excludesPerson,
     removeTags:!carriesOwner&&Array.isArray(anchorPerson?.tags)?anchorPerson.tags.join(', '):'',
     visibleNames:onlineChat&&clearCast?targets.map(person=>person.name||person.handle).filter(Boolean):[],
     decision:decision+inactiveNote};
@@ -2058,8 +2108,8 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.11';
-  let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='embedded', noticeTimer;
+  const ID='roche-reference-plus', VERSION='0.7.12';
+  let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='native', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
   const hasProfiles=()=>[...records.values()].some(p=>p.enabled);
@@ -2121,7 +2171,7 @@ function createReferenceDelivery({store,report}){
   });}
   async function openDatabase(){
     db=await new Promise((resolve,reject)=>{const req=indexedDB.open('roche-reference-plus-v1',1);req.onupgradeneeded=()=>req.result.createObjectStore('settings',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(Error('无法打开参考图储存'));});
-    for(const row of await storage('getAll')){if(row.id==='history'&&Array.isArray(row.value))historyRows=referenceHistorySnapshot(row.value);else if(row.id==='protection')protection=row.value!==false;else if(row.id==='resultMode')resultMode=row.value==='native'?'native':'embedded';else if(row.id==='photoStyle')photoStyle=referencePhotoStyle(row.value);else if(row.id==='boardMode')boardMode=row.value===true;else if(row.id==='field')field=row.value==='image[]'?'image[]':'image';else if(row.id.startsWith('profile:'))records.set(row.id.slice(8),row.value);else if(row.id.startsWith('presets:'))presetRows.set(row.id.slice(8),row.value);}
+    for(const row of await storage('getAll')){if(row.id==='history'&&Array.isArray(row.value))historyRows=referenceHistorySnapshot(row.value);else if(row.id==='protection')protection=row.value!==false;else if(row.id==='resultMode')resultMode=row.value==='embedded'?'embedded':'native';else if(row.id==='photoStyle')photoStyle=referencePhotoStyle(row.value);else if(row.id==='boardMode')boardMode=row.value===true;else if(row.id==='field')field=row.value==='image[]'?'image[]':'image';else if(row.id.startsWith('profile:'))records.set(row.id.slice(8),row.value);else if(row.id.startsWith('presets:'))presetRows.set(row.id.slice(8),row.value);}
   }
   const entities=()=>runtime?[...runtime.store.contacts.map(e=>({...e,_rrKind:'contact'})),...runtime.store.personas.map(e=>({...e,_rrKind:'persona'}))]:[];
   const blob=data=>{const [head,value]=data.split(',');return new Blob([Uint8Array.from(atob(value),c=>c.charCodeAt(0))],{type:head.slice(5).split(';')[0]});};
