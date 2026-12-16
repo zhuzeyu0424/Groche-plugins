@@ -1,0 +1,8 @@
+{
+  "id": "roche-imessage-voice-motion",
+  "name": "iMessage 稳定壁纸毛玻璃与全段语音",
+  "version": "0.4.10",
+  "description": "极浅壁纸下增强 Char 气泡、语音、引用框与连线、转账和礼物卡的灰蓝底色，保留局部透色。固定日夜模式和 User 蓝色气泡保持原样。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.10/plugin.js",
+  "hash": "6a43283525657243cf2934f8b8614679963c558b25df04fe9fce8bda7f8e88d1"
+}
