@@ -1,7 +1,7 @@
 {
   "id": "roche-tapback",
   "name": "气泡贴表情",
-  "version": "0.5.7",
-  "description": "恢复原来的底座与表情比例；按实际字形居中、防溢出，保留美化贴角适配。",
-  "entry": "roche-tapback.js?v=0.5.7"
+  "version": "0.5.8",
+  "description": "贴表情底座和选择面板适配 iMessage 毛玻璃，跟随壁纸明暗，保留原有贴角和表情尺寸。",
+  "entry": "roche-tapback.js?v=0.5.8"
 }

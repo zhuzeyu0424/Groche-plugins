@@ -1,4 +1,4 @@
-/* Roche 气泡贴表情 0.5.7. Native menu + character reactions; no extra AI calls or chat writes. */
+/* Roche 气泡贴表情 0.5.8. Native menu + character reactions; no extra AI calls or chat writes. */
 (() => {
   'use strict';
   if (!window.RochePlugin?.register) throw new Error('请在 Roche 插件管理里安装。');
@@ -286,6 +286,24 @@
     .grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;min-height:0;max-height:220px;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto}.search{flex:none;box-sizing:border-box;width:100%;padding:10px 12px;margin:0 0 9px;border:1px solid #d6d0c6;border-radius:12px;background:#fff;color:#302d27;font:16px -apple-system,BlinkMacSystemFont,sans-serif;outline-offset:2px}.categories{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px;flex:none}.category{padding:6px 10px;border-radius:12px;background:#eeeae4;font-size:12px}.category[aria-pressed=true]{color:white;background:#554b40}.head,.foot,.hint{flex:none}.empty{font-size:13px;color:#787167;margin:12px 0}.emoji{height:44px;border-radius:12px;background:transparent;font-family:'Apple Color Emoji','Segoe UI Emoji',sans-serif;font-size:27px}.emoji:hover,.emoji:focus-visible,.emoji[aria-pressed=true]{background:#e7e2db;outline:2px solid #8b7b67}
     .foot{display:flex;gap:5px;margin-top:10px;flex-wrap:wrap}.small{flex:1;white-space:nowrap;padding:10px 5px;background:#eeeae4;border-radius:10px;font-size:12px}.remove{color:#954739}
     .hint{font-size:11px;line-height:1.5;margin:9px 0 0;color:#787167}.toast{position:fixed;z-index:2147483001;bottom:120px;left:50%;transform:translateX(-50%);max-width:85vw;padding:10px 16px;background:#302d27;color:#fff;border-radius:16px;pointer-events:none;text-align:center;line-height:1.5}
+    :host([data-glass]){--panel:rgba(247,248,252,.78);--edge:rgba(255,255,255,.72);--soft:rgba(82,88,105,.10);--dim:#555760;--ink:#15161a;--blue:#006bd7;--red:#bc2626;--solid:#f5f5f7}
+    :host([data-glass=dark]){color-scheme:dark;--panel:rgba(24,25,30,.77);--edge:rgba(255,255,255,.18);--soft:rgba(255,255,255,.12);--dim:#d2d3db;--ink:#fafaff;--blue:#0872db;--red:#ff938d;--solid:#242528}
+    :host([data-glass]) .panel{background:var(--solid);color:var(--ink);border-color:var(--edge);box-shadow:inset 0 1px 0 var(--edge),0 8px 36px #10121730}
+    @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+      :host([data-glass]) .panel{background:var(--panel);-webkit-backdrop-filter:blur(22px) saturate(1.25);backdrop-filter:blur(22px) saturate(1.25)}
+    }
+    :host([data-glass]) :is(.small,.close,.category,.search){background:var(--soft);border-color:transparent;color:var(--ink)}
+    :host([data-glass]) .search::placeholder,:host([data-glass]) :is(.hint,.empty){color:var(--dim);opacity:1}
+    :host([data-glass]) .category[aria-pressed=true]{background:var(--blue);color:#fff}
+    :host([data-glass]) .emoji:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--soft);outline-color:var(--blue)}
+    :host([data-glass]) .small.remove{color:var(--red)}
+    :host([data-glass]) .panel[data-texture]{
+      --tint:var(--rtb-wash,var(--panel));
+      background:linear-gradient(var(--tint),var(--tint)) 0 0/100% 100% no-repeat border-box,
+        var(--rtb-wall) var(--rtb-offset)/var(--rtb-size) no-repeat border-box var(--solid);
+      -webkit-backdrop-filter:none;backdrop-filter:none
+    }
+    @media(prefers-reduced-transparency:reduce){:host([data-glass]) .panel.panel{background:var(--solid)}}
     @media(prefers-reduced-motion:no-preference){.panel{animation:pop .16s ease-out}@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}}
   </style><section class="panel" role="dialog" aria-label="给这条消息贴表情" hidden><div class="head"><span class="picker-title">贴个表情</span><button class="close" aria-label="关闭">×</button></div><input class="search" type="search" aria-label="搜索表情" placeholder="搜索：笑、抱抱、小猫…" autocomplete="off" autocapitalize="off"><div class="categories" role="group" aria-label="表情分类"></div><div class="grid"></div><p class="empty" role="status" hidden>没有找到，换个词试试</p><div class="foot"><button class="small corner">换到另一边</button><button class="small remove">移除</button><button class="small native">原有操作</button></div><p class="hint">点表情贴上；点已贴的表情可以更换。</p></section><div class="toast" role="status" hidden></div>`;
   const panel=ui.querySelector('.panel'), grid=ui.querySelector('.grid'), toastBox=ui.querySelector('.toast');
@@ -304,7 +322,7 @@
     catch(_){toast('保存失败，表情没有更改。请检查浏览器储存空间。');return false;}
     scan();return true;
   }
-  function close(focus=false){const old=selected;if(ui.activeElement===search)search.blur();panel.hidden=true;selected=null;if(focus&&old?.target.isConnected)bindings.get(old.target)?.button?.focus();}
+  function close(focus=false){const old=selected;if(ui.activeElement===search)search.blur();panel.hidden=true;clearPickerTexture();selected=null;if(focus&&old?.target.isConnected)bindings.get(old.target)?.button?.focus();}
   function open(info){
     if(!enabled||!info?.target.isConnected)return;
     selected=info;const saved=read(info.id);selected.corner=saved?.corner||(info.side==='sent'?'left':'right');
@@ -326,6 +344,7 @@
     const w=panel.offsetWidth,h=panel.offsetHeight;
     panel.style.left=Math.max(left+10,Math.min(r.left+r.width/2-w/2,left+width-w-10))+'px';
     panel.style.top=Math.max(top+10,Math.min(r.top-h-10>=top+10?r.top-h-10:r.bottom+10,top+height-h-10))+'px';
+    syncPickerGlass(selected.target);
   }
   function renderEmojiPicker(){
     const query=search.value.trim().toLowerCase().replace(/\ufe0f/g,'');
@@ -526,6 +545,83 @@
     glyph.dataset.emoji=emoji;glyph.dataset.ratio=String(ratio);
   }
   // Sample the reaction author's side, never the message receiving the reaction.
+  // Use the iMessage room's already blurred texture. Never fetch or copy the wallpaper.
+  function glassRoom(area){
+    const room=area?.closest('.chat-viewport-root');
+    if(!room)return null;
+    const style=getComputedStyle(room);
+    return style.getPropertyValue('--im-glass').trim()&&style.getPropertyValue('--im-blue').trim()?room:null;
+  }
+  function clearPickerTexture(){
+    if(!panel.hasAttribute('data-texture'))return;
+    panel.removeAttribute('data-texture');
+    for(const key of ['--rtb-wall','--rtb-wash','--rtb-size','--rtb-offset'])panel.style.removeProperty(key);
+  }
+  function syncPickerGlass(target){
+    const room=glassRoom(target);
+    const wall=room&&wallpaperOrigin(room);
+    if(!wall){
+      clearPickerTexture();
+      if(!room){shell.removeAttribute('data-glass');return;}
+    }else{
+      // The picker lives outside the room. Use the control material, so even
+      // WebViews without working backdrop blur cannot show chat text through it.
+      const texture=room.style.getPropertyValue('--im-frost-wallpaper');
+      if(panel.style.getPropertyValue('--rtb-wall')!==texture)panel.style.setProperty('--rtb-wall',texture);
+      panel.style.setProperty('--rtb-wash',room.style.getPropertyValue('--im-frost-control-tint'));
+      panel.style.setProperty('--rtb-size',room.style.getPropertyValue('--im-frost-wallpaper-size'));
+      const x=wall.x-parseFloat(panel.style.left),y=wall.y-parseFloat(panel.style.top);
+      panel.style.setProperty('--rtb-offset',x.toFixed(2)+'px '+y.toFixed(2)+'px');
+      panel.toggleAttribute('data-texture',true);
+    }
+    const scheme=getComputedStyle(room).colorScheme;
+    const dark=scheme==='dark'||(scheme!=='light'&&themeMedia.matches);
+    shell.dataset.glass=dark?'dark':'light';
+  }
+  function wallpaperOrigin(room){
+    const size=room.style.getPropertyValue('--im-frost-wallpaper-size').trim().split(/\s+/).map(parseFloat);
+    if(!(size[0]>0&&size[1]>0)||!room.style.getPropertyValue('--im-frost-wallpaper'))return null;
+    const style=getComputedStyle(room),box=room.getBoundingClientRect(),fixed=style.backgroundAttachment==='fixed';
+    function offset(v,space){
+      if(v.endsWith('px'))return parseFloat(v);
+      return space*(v.endsWith('%')?parseFloat(v)/100:.5);
+    }
+    return {x:(fixed?0:box.left)+offset(style.backgroundPositionX,(fixed?innerWidth:box.width)-size[0]),
+      y:(fixed?0:box.top)+offset(style.backgroundPositionY,(fixed?innerHeight:box.height)-size[1]),size};
+  }
+  let glassFrame=0;
+  function paintGlass(){
+    glassFrame=0;
+    if(disposed||document.hidden)return;
+    const rooms=new Map(),pending=[];
+    for(const {host,room} of bindings.values()){
+      if(!room)continue;
+      if(!rooms.has(room))rooms.set(room,wallpaperOrigin(room));
+      const wall=rooms.get(room);
+      if(!wall){if(host.hasAttribute('data-texture'))pending.push([host]);continue;}
+      const rect=host.getBoundingClientRect();
+      if(!rect.width||!rect.height||rect.bottom<0||rect.top>innerHeight)continue;
+      const sx=rect.width/BADGE_WIDTH,sy=rect.height/BADGE_HEIGHT;
+      const px=n=>n.toFixed(2)+'px';
+      const offset=px((wall.x-rect.left)/sx)+' '+px((wall.y-rect.top)/sy);
+      const size=px(wall.size[0]/sx)+' '+px(wall.size[1]/sy);
+      if(host.style.getPropertyValue('--rtb-offset')!==offset||host.style.getPropertyValue('--rtb-size')!==size||!host.hasAttribute('data-texture'))pending.push([host,offset,size]);
+    }
+    for(const [host,offset,size] of pending){
+      host.toggleAttribute('data-texture',!!offset);
+      if(offset){host.style.setProperty('--rtb-offset',offset);host.style.setProperty('--rtb-size',size);}
+    }
+  }
+  function requestGlass(){
+    if(bindings.size&&!glassFrame&&!disposed)glassFrame=requestAnimationFrame(paintGlass);
+  }
+  // The wallpaper plugin updates these paint-only properties every scroll frame.
+  function paintOnly(record){
+    if(record.attributeName!=='style'||!record.target.hasAttribute('data-im-frost-surface'))return false;
+    const clean=s=>(s||'').replace(/--im-(?:frost-offset|typing-x|typing-bottom)\s*:[^;]*;?/g,'').trim();
+    return clean(record.oldValue)===clean(record.target.getAttribute('style'));
+  }
+
   function reactionPalette(area,side){
     const visibleColor=c=>c&&c!=='transparent'&&!/^rgba\([^)]*,\s*0\s*\)$/.test(c);
     function sample(t){
@@ -582,14 +678,60 @@
           const host=node('span');host.dataset.rocheTapback='badge';
           host.style.cssText='position:absolute!important;z-index:5!important;width:36px!important;height:44px!important;display:block!important;pointer-events:auto!important;line-height:1!important;';
           const root=host.attachShadow({mode:'open'});
-          root.innerHTML=`<style>:host{all:initial;-webkit-text-size-adjust:none;text-size-adjust:none}button{position:relative;isolation:isolate;box-sizing:border-box;display:block;width:36px;height:44px;margin:0;padding:0;border:0;background:transparent;color:var(--rtb-ink,#fff);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;filter:drop-shadow(0 .5px .6px #0003)}.glyph{position:absolute;top:0;left:0;box-sizing:border-box;display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;font:20px/1 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;letter-spacing:0;white-space:nowrap;pointer-events:none;overflow:hidden;border-radius:50%;-webkit-text-size-adjust:none;text-size-adjust:none}.glyph canvas{display:block;width:32px;height:32px;margin:0;padding:0;border:0}.glyph-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:0;opacity:0}button::before{content:"";position:absolute;inset:0;z-index:-1;background-color:var(--rtb-bg,#0a84ff);background-image:var(--rtb-image,none);background-size:100% 100%;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2036%2044%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%2716%27%20r%3D%2716%27%2F%3E%3Ccircle%20cx%3D%2728%27%20cy%3D%2730%27%20r%3D%275%27%2F%3E%3Ccircle%20cx%3D%2733%27%20cy%3D%2740%27%20r%3D%272.5%27%2F%3E%3C%2Fsvg%3E") center/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2036%2044%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%2716%27%20r%3D%2716%27%2F%3E%3Ccircle%20cx%3D%2728%27%20cy%3D%2730%27%20r%3D%275%27%2F%3E%3Ccircle%20cx%3D%2733%27%20cy%3D%2740%27%20r%3D%272.5%27%2F%3E%3C%2Fsvg%3E") center/100% 100% no-repeat}:host([data-corner=left]) button::before{transform:scaleX(-1)}:host([data-corner=left]) .glyph{left:4px}button:focus-visible{outline:2px solid var(--rtb-ink,#827060);outline-offset:3px;border-radius:50%}@media(prefers-reduced-motion:no-preference){button{animation:pop .23s ease-out}@keyframes pop{0%{transform:scale(.6) rotate(-9deg)}70%{transform:scale(1.12)}100%{transform:scale(1)}}}</style><button type="button"><span class="glyph" aria-hidden="true"></span></button>`;
+          root.innerHTML=`<style>:host{all:initial;-webkit-text-size-adjust:none;text-size-adjust:none}button{position:relative;isolation:isolate;box-sizing:border-box;display:block;width:36px;height:44px;margin:0;padding:0;border:0;background:transparent;color:var(--rtb-ink,#fff);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;filter:drop-shadow(0 .5px .6px #0003)}.glyph{position:absolute;top:0;left:0;box-sizing:border-box;display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;font:20px/1 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;letter-spacing:0;white-space:nowrap;pointer-events:none;overflow:hidden;border-radius:50%;-webkit-text-size-adjust:none;text-size-adjust:none}.glyph canvas{display:block;width:32px;height:32px;margin:0;padding:0;border:0}.glyph-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:0;opacity:0}button::before{content:"";position:absolute;inset:0;z-index:-1;background-color:var(--rtb-bg,#0a84ff);background-image:var(--rtb-image,none);background-size:100% 100%;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2036%2044%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%2716%27%20r%3D%2716%27%2F%3E%3Ccircle%20cx%3D%2728%27%20cy%3D%2730%27%20r%3D%275%27%2F%3E%3Ccircle%20cx%3D%2733%27%20cy%3D%2740%27%20r%3D%272.5%27%2F%3E%3C%2Fsvg%3E") center/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2036%2044%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%2716%27%20r%3D%2716%27%2F%3E%3Ccircle%20cx%3D%2728%27%20cy%3D%2730%27%20r%3D%275%27%2F%3E%3Ccircle%20cx%3D%2733%27%20cy%3D%2740%27%20r%3D%272.5%27%2F%3E%3C%2Fsvg%3E") center/100% 100% no-repeat}:host([data-corner=left]) button::before{transform:scaleX(-1)}:host([data-corner=left]) .glyph{left:4px}button:focus-visible{outline:2px solid var(--rtb-ink,#827060);outline-offset:3px;border-radius:50%}@media(prefers-reduced-motion:no-preference){button{animation:pop .23s ease-out}@keyframes pop{0%{transform:scale(.6) rotate(-9deg)}70%{transform:scale(1.12)}100%{transform:scale(1)}}}
+          :host([data-glass]){color-scheme:inherit}
+          :host([data-glass]) button{
+            --wash:var(--im-frost-local-wash,var(--im-frost-bubble-wash,var(--im-received,#ededf0)));
+            --rim:var(--im-frost-control-rim,rgba(255,255,255,.46));
+            filter:drop-shadow(0 1px 2px rgba(13,20,35,.16))
+          }
+          :host([data-glass=sent]) button{
+            --wash:rgba(10,132,255,.73);
+            --rim:rgba(255,255,255,.38)
+          }
+          @supports(color:color-mix(in srgb,red,transparent)){
+            :host([data-glass=sent]) button{--wash:color-mix(in srgb,var(--im-sent-surface,var(--im-blue)) 76%,transparent)}
+          }
+          :host([data-glass]) button::before{
+            --silhouette:radial-gradient(circle at 16px 16px,#000 15.5px,transparent 16px),
+              radial-gradient(circle at 28px 30px,#000 4.5px,transparent 5px),
+              radial-gradient(circle at 33px 40px,#000 2px,transparent 2.5px);
+            -webkit-mask:var(--silhouette);mask:var(--silhouette);
+            background:var(--wash)
+          }
+          :host([data-glass][data-corner=left]) button::before{
+            transform:none;
+            --silhouette:radial-gradient(circle at 20px 16px,#000 15.5px,transparent 16px),
+              radial-gradient(circle at 8px 30px,#000 4.5px,transparent 5px),
+              radial-gradient(circle at 3px 40px,#000 2px,transparent 2.5px)
+          }
+          :host([data-glass][data-texture]) button::before{
+            background:linear-gradient(var(--wash),var(--wash)) 0 0/100% 100% no-repeat,
+              var(--im-frost-wallpaper) var(--rtb-offset)/var(--rtb-size) no-repeat var(--im-frost-bubble-base,#f5f5f7)
+          }
+          :host([data-glass]) .glyph::after{
+            content:"";position:absolute;inset:0;border-radius:50%;
+            box-shadow:inset 0 1px 0 var(--rim),inset 0 0 0 .6px var(--im-frost-bubble-edge,rgba(142,142,147,.25))
+          }
+          @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+            :host([data-glass]:not([data-texture])) button{filter:none}
+            :host([data-glass]:not([data-texture])) button::before{-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+          }
+          </style><button type="button"><span class="glyph" aria-hidden="true"></span></button>`;
           const button=root.querySelector('button');button.onclick=e=>{e.stopPropagation();open(identify(t));};
           for(const event of['pointerdown','touchstart','touchend','contextmenu'])host.addEventListener(event,e=>e.stopPropagation());
           const layout=makeEdgeSpace(t,host);if(!layout){host.remove();continue;}
           b={host,button,...layout};bindings.set(t,b);
         }
         const area=t.closest('.chat-scroll-area'), authorSide=r.actor==='character'?'received':'sent';
-        let colors=palettes.get(area);if(!colors){colors={};palettes.set(area,colors);}
+        let colors=palettes.get(area);if(!colors){colors={room:glassRoom(area)};palettes.set(area,colors);}
+        b.room=colors.room;
+        if(b.room){
+          if(b.host.dataset.glass!==authorSide)b.host.dataset.glass=authorSide;
+        }else{
+          b.host.removeAttribute('data-glass');
+          b.host.removeAttribute('data-texture');
+        }
         const palette=colors[authorSide]||(colors[authorSide]=reactionPalette(area,authorSide));
         for(const [name,value]of Object.entries({'--rtb-bg':palette.color,'--rtb-image':palette.image,'--rtb-ink':palette.ink}))if(b.host.style.getPropertyValue(name)!==value)b.host.style.setProperty(name,value);
         if(b.host.dataset.corner!==r.corner)b.host.dataset.corner=r.corner;
@@ -599,6 +741,9 @@
         b.host.style.visibility=placeEdge(t,b,r.corner,areaOwners.get(area)||[],edgeObstacles)?'visible':'hidden';
       }
       if(selected&&(!selected.target.isConnected||identify(selected.target)?.id!==selected.id))close();
+      if(selected)syncPickerGlass(selected.target);
+      if(glassFrame)cancelAnimationFrame(glassFrame);
+      paintGlass();
       decorateNativeMenu();
     }finally{busy=false;}
   }
@@ -643,7 +788,7 @@
     }
   }
   function outside(e){if(!panel.hidden&&!e.composedPath().includes(shell))close();}
-  function onScroll(e){if(e?.composedPath?.().includes(shell))return;if(!panel.hidden&&ui.activeElement===search){positionPicker();return;}close();}
+  function onScroll(e){if(e?.composedPath?.().includes(shell))return;requestGlass();if(!panel.hidden&&ui.activeElement===search){positionPicker();return;}close();}
   function onViewportResize(){positionPicker();}
   const listeners=[];
   function on(el,type,fn,options){el.addEventListener(type,fn,options);listeners.push(()=>el.removeEventListener(type,fn,options));}
@@ -655,8 +800,8 @@
   on(document,'keydown',e=>{if(e.key==='Escape')close(true);});
   on(document,'visibilitychange',()=>{lastMessage=null;close();});
   on(window,'storage',e=>{if(e.key===FLAG){enabled=e.newValue!=='false';close();}if(e.key?.startsWith(PREFIX)||e.key===null)schedule();});
-  observer=new MutationObserver(records=>{if(records.some(r=>!r.target.closest?.('[data-roche-tapback]')&&([...r.addedNodes,...r.removedNodes].some(n=>!n.dataset?.rocheTapback)||r.type==='attributes'||r.type==='characterData')))schedule();});
-  observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['id','class','style']});
+  observer=new MutationObserver(records=>{if(records.some(r=>!r.target.closest?.('[data-roche-tapback]')&&!paintOnly(r)&&([...r.addedNodes,...r.removedNodes].some(n=>!n.dataset?.rocheTapback)||r.type==='attributes'||r.type==='characterData')))schedule();});
+  observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeOldValue:true,attributeFilter:['id','class','style','data-im-appearance','data-im-wallpaper-appearance','data-im-frost-theme']});
   const themeObserver=new MutationObserver(schedule);
   if(document.head)themeObserver.observe(document.head,{childList:true,subtree:true,characterData:true,attributes:true});
   themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});
@@ -964,7 +1109,7 @@ function rocheFetchCoordinator(){
   const characterReactions=createCharacterReactions();
   function mount(container,api){
     panels.get(container)?.();const host=node('div');container.append(host);const root=host.attachShadow({mode:'open'});
-    root.innerHTML=`<style>:host{display:block;padding:22px;color:#302d27;background:#faf9f6;font:15px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;min-height:100%;box-sizing:border-box}h2{margin:8px 0}button{font:inherit;border:0;border-radius:12px;background:#e8e3db;color:#302d27;padding:10px 15px;margin:4px 6px 4px 0}p{max-width:500px}.note{color:#777;font-size:13px}</style><button class="back">返回</button><h2>气泡贴表情 · 0.5.7</h2><p>长按文字或语音气泡，在原菜单里点“贴表情”。${EMOJI.length} 个表情，可按分类挑选或搜索。表情随气泡边角定位，自动避开文字。点表情可更换、移除或换边。</p><button class="toggle"></button><button class="character-toggle"></button><p class="character-state"></p><button class="export">导出表情</button><button class="import">导入表情</button><input type="file" accept="application/json,.json" hidden><p class="note">表情保存在当前浏览器。角色贴表情开启时，会随正常线上私聊发送少量近期消息及表情上下文；不额外请求 AI，不改写原消息。角色贴完后至少隔两轮再贴；明确让角色贴表情时可例外，手动贴不受影响。暂不支持后台托管、群聊或通话。换设备前单独导出。停用或卸载后请刷新 Roche。</p><p class="status" role="status"></p>`;
+    root.innerHTML=`<style>:host{display:block;padding:22px;color:#302d27;background:#faf9f6;font:15px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;min-height:100%;box-sizing:border-box}h2{margin:8px 0}button{font:inherit;border:0;border-radius:12px;background:#e8e3db;color:#302d27;padding:10px 15px;margin:4px 6px 4px 0}p{max-width:500px}.note{color:#777;font-size:13px}</style><button class="back">返回</button><h2>气泡贴表情 · 0.5.8</h2><p>长按文字或语音气泡，在原菜单里点“贴表情”。${EMOJI.length} 个表情，可按分类挑选或搜索。表情随气泡边角定位，自动避开文字。点表情可更换、移除或换边。</p><button class="toggle"></button><button class="character-toggle"></button><p class="character-state"></p><button class="export">导出表情</button><button class="import">导入表情</button><input type="file" accept="application/json,.json" hidden><p class="note">表情保存在当前浏览器。角色贴表情开启时，会随正常线上私聊发送少量近期消息及表情上下文；不额外请求 AI，不改写原消息。角色贴完后至少隔两轮再贴；明确让角色贴表情时可例外，手动贴不受影响。暂不支持后台托管、群聊或通话。换设备前单独导出。停用或卸载后请刷新 Roche。</p><p class="status" role="status"></p>`;
     const toggle=root.querySelector('.toggle'),status=root.querySelector('.status');
     const label=()=>toggle.textContent=enabled?'已开启 · 点击关闭':'已关闭 · 点击开启';label();
     const charToggle=root.querySelector('.character-toggle');
@@ -982,8 +1127,7 @@ function rocheFetchCoordinator(){
     }catch(e){status.textContent=e.message;}finally{input.value='';}};
     panels.set(container,()=>{host.remove();panels.delete(container);});
   }
-  function dispose(){if(disposed)return;disposed=true;characterReactions.dispose();clearTimeout(toastTimer);cancelAnimationFrame(scanFrame);observer?.disconnect();themeObserver.disconnect();edgeResize?.disconnect();watchedEdges.clear();glyphImages.clear();glyphScratch.width=glyphScratch.height=0;listeners.forEach(f=>f());for(const [t,b]of bindings)removeBinding(t,b);for(const b of menuEntries.values())b.remove();menuEntries.clear();for(const clean of [...panels.values()])clean();shell.remove();}
-  window.RochePlugin.register({id:'roche-tapback',name:'气泡贴表情',version:'0.5.7',chat:{scope:{conversationTypes:['direct']},contextProvider:characterReactions.contextProvider},apps:[{id:'roche-tapback-settings',name:'气泡贴表情',icon:'add_reaction',mount,unmount:c=>panels.get(c)?.()}]});
+  function dispose(){if(disposed)return;disposed=true;characterReactions.dispose();clearTimeout(toastTimer);cancelAnimationFrame(scanFrame);cancelAnimationFrame(glassFrame);observer?.disconnect();themeObserver.disconnect();edgeResize?.disconnect();watchedEdges.clear();glyphImages.clear();glyphScratch.width=glyphScratch.height=0;listeners.forEach(f=>f());for(const [t,b]of bindings)removeBinding(t,b);for(const b of menuEntries.values())b.remove();menuEntries.clear();for(const clean of [...panels.values()])clean();shell.remove();}
+  window.RochePlugin.register({id:'roche-tapback',name:'气泡贴表情',version:'0.5.8',chat:{scope:{conversationTypes:['direct']},contextProvider:characterReactions.contextProvider},apps:[{id:'roche-tapback-settings',name:'气泡贴表情',icon:'add_reaction',mount,unmount:c=>panels.get(c)?.()}]});
   window.__rocheTapbackV1={dispose};scan();
 })();
-
