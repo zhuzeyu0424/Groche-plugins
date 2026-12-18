@@ -1,0 +1,8 @@
+{
+  "id": "roche-imessage-voice-motion",
+  "name": "iMessage 稳定壁纸毛玻璃与全段语音",
+  "version": "0.4.14",
+  "description": "顶栏和底栏各自跟随所在位置的壁纸，与收到的气泡共用磨砂纹理和明暗规则。保留逐帧滚动、固定日夜与 User 蓝色。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.14/plugin.js",
+  "hash": "46a28b3a910a59517df35efff40441d3ca8f499eb37976ae0f468d0aa9d2f692"
+}
