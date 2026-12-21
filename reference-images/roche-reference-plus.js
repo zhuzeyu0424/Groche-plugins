@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.7.13 */
+/* Roche reference enhancement 0.8.0 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -25,6 +25,215 @@ function rocheFetchCoordinator(){
   return hub;
 }
 
+// Local choices only. Never infer an identity or a mask from image pixels.
+const maskFits={
+  lower:['半脸露发','cover the lower face only, leaving hair and forehead visible'],
+  hood:['全包头套','cover the hair and head in soft fabric with the reference eye openings'],
+  window:['连通眼窗布罩','cover the hair with fabric, keeping a single shared opening across both eyes'],
+  shell:['全包硬壳面具','fit the rigid plate to the face under the eyes, keep the hood behind it flexible and the head in proportion']
+};
+const maskCues=[
+  ['健身',/健身|举铁|健身房|\b(?:gym|workout|working out|weightlifting|lifting weights)\b/gi],
+  ['开会',/开会|会议|简报|\b(?:meetings?|briefings?|conference room)\b/gi],
+  ['格斗',/格斗|带训|搏击|\b(?:sparring|boxing|hand.to.hand combat|combat training)\b/gi],
+  ['演习',/演习|演练|\b(?:(?:military|field|combat|training) exercises?|drills?)\b/gi],
+  ['任务',/出任务|执行任务|巡逻|\b(?:on (?:a |an )?(?:combat |covert )?mission|on patrol|deployed)\b/gi],
+  ['居家',/家里|家中|回家|在家|到家|公寓|卧室|客厅|厨房|\b(?:home|bedroom|living room|apartment|kitchen)\b/gi],
+  ['基地',/基地|军营|营区|训练场|靶场|\b(?:(?:military |army |on |at the )base|barracks|training ground|firing range)\b/gi],
+  ['外出',/街头|街上|商场|餐厅|咖啡[馆店]|公园|车内|车里|外出|\b(?:outdoors?|street|park|restaurant|cafe|café|car|mall)\b/gi]
+];
+function cleanMaskLibrary(value,validImage){
+  if(!value)return undefined;
+  if(!Array.isArray(value.items)||value.items.length>12)throw Error('每人最多保存 12 款面具。');
+  const names=new Set();
+  const items=value.items.map(item=>{
+    const name=String(item?.name||'').normalize('NFKC').trim();
+    if(!name||name.length>32||names.has(name.toLowerCase()))throw Error('请给每款面具填写不同的名称，最多 32 字。');
+    if(!validImage(item.image))throw Error('请给「'+name+'」添加参考图。');
+    if(!Object.hasOwn(maskFits,item.fit))throw Error('请选择佩戴方式。');
+    names.add(name.toLowerCase());
+    return {name,image:item.image,fit:item.fit,portrait:item.portrait===true,
+      scenes:maskCues.map(c=>c[0]).filter(k=>Array.isArray(item.scenes)&&item.scenes.includes(k)),
+      words:String(item.words||'').trim().slice(0,200)};
+  });
+  return {items,mode:['off','fixed','auto','legacy'].includes(value.mode)?value.mode:'auto',
+    preferred:Number.isInteger(value.preferred)&&items[value.preferred]?value.preferred:0};
+}
+function maskSceneFor(scene,subjects,index){
+  const text=String(scene||'').normalize('NFKC').replace(/\[\[RR[^\n]*?\]\]/gi,'').split(/(?:\n\n|, )Avoid:/i)[0];
+  if(subjects.length<2)return {text,local:text};
+  const mentions=subjects.flatMap(({person,profile,cue,sceneRole},i)=>{
+    const names=[...referenceNames(person,{[person.id]:profile}),cue?.name,sceneRole,sceneRole==='char'?'main character':''].filter(Boolean);
+    return referenceNameMentions(text,names).map(m=>({...m,i}));
+  }).sort((a,b)=>a.start-b.start||b.end-a.end);
+  const own=[];
+  for(const [k,m] of mentions.entries()){
+    if(m.i!==index||mentions.some(o=>o.i!==index&&o.start<=m.start&&o.end>=m.end))continue;
+    const next=mentions.slice(k+1).find(o=>o.start>=m.end);
+    own.push(text.slice(m.end,next?.start));
+  }
+  return {text,local:own.join(' ')};
+}
+function maskChoice(lib,scope,parts=[]){
+  if(!lib||lib.mode==='legacy'||!lib.items.length&&lib.mode!=='off')return null;
+  if(parts.length&&!parts.some(k=>['face','scene','mask'].includes(k)))return null;
+  const {text,local}=scope;
+  if(lib.mode==='off'||/\b(?:unmasked|barefaced|no mask|without (?:a |his |her )?(?:mask|balaclava)|mask off|takes? off (?:his |her |the )?mask)\b|(?:没戴|未戴|不戴|摘下|取下|脱下|没有)(?:了)?(?:面具|面罩|头套)|素面|露脸无遮挡/i.test(local))
+    return {off:true,reason:'不戴面具'};
+  const primary=lib.items[lib.preferred]||lib.items[0];
+  if(lib.mode==='fixed')return {item:primary,reason:'固定款'};
+  const explicit=lib.items.filter(m=>referenceNameMentions(local,[m.name]).length).sort((a,b)=>b.name.length-a.name.length)[0];
+  if(explicit)return {item:explicit,reason:'点名选款'};
+  const lower=parts.includes('hair')||/露发|露出(?:短发|头发|发顶)|半脸|只遮口鼻|\b(?:neck gaiter|half.mask|hair (?:visible|exposed)|(?:short|blond|textured|messy|dark|brown|crop) hair)\b/i.test(local);
+  const full=/全包|全头|包住头发|\b(?:full.head|hair (?:hidden|covered)|no visible hair)\b/i.test(local);
+  const candidates=lib.items.filter(m=>full?m.fit!=='lower':!lower||m.fit==='lower');
+  if(!candidates.length)return {skip:true,reason:'没有符合头发露出范围的款式'};
+  const hits=[];
+  function add(item,key,priority,at,end){
+    const before=text.slice(Math.max(0,at-32),at),after=text.slice(end,end+18);
+    if(/(?:离开|前往|准备去|提到|从|不在|想起|谈到|准备回|回忆|left|leaving|from|heading to|after|not at|talking about)\s*(?:军事|the |a |military )?$/i.test(before)||
+       /^(?:结束|之后|完了|后回|回来|\s+(?:is over|ended))/i.test(after))return;
+    hits.push({item,reason:key,priority,at});
+  }
+  for(const item of candidates){
+    for(const term of item.words.split(/[,，、;\n；]/).map(v=>v.trim()).filter(Boolean))
+      for(const match of referenceNameMentions(text,[term]))add(item,term,3,match.start,match.end);
+    for(const [i,[key,re]] of maskCues.entries())if(item.scenes.includes(key))
+      for(const match of text.matchAll(re))add(item,key,i<5?2:1,match.index,match.index+match[0].length);
+  }
+  hits.sort((a,b)=>b.priority-a.priority||b.at-a.at||Number(b.item===primary)-Number(a.item===primary));
+  return hits[0]||{item:candidates.includes(primary)?primary:candidates[0],reason:lower&&!full?'露发':full?'全包':'默认款'};
+}
+function maskReferences(p,scope,parts,portraits,details,limit){
+  const lib=p.maskLibrary,choice=maskChoice(lib,scope,parts);
+  if(!choice)return null;
+  const faces=portraits.filter(r=>!lib.items.some(m=>m.image===r.image)&&r.image!==p.detailImages.mask);
+  const remaining=details.filter(r=>r.part!=='mask'&&!lib.items.some(m=>m.image===r.image));
+  if(choice.off||choice.skip){
+    const refs=[...faces.slice(0,1),...remaining,...faces.slice(1)].slice(0,limit);
+    if(!refs.length&&portraits.length&&p.detailImages.eyes&&!lib.items.some(m=>m.image===p.detailImages.eyes))
+      refs.push({role:'detail',part:'eyes',image:p.detailImages.eyes});
+    if(refs.length)refs[0]={...refs[0],maskNote:choice.reason,maskGuide:choice.off?'Leave the face uncovered. Ignore masks in other reference material.':'Keep the head coverage specified by the scene.'};
+    return refs;
+  }
+  const m=choice.item,head=portraits.length>0;
+  const detail=part=>p.detailImages[part]&&!lib.items.some(m=>m.image===p.detailImages[part])?{role:'detail',part,image:p.detailImages[part]}:null;
+  const whole=head&&m.portrait,eyes=head&&!whole&&detail('eyes');
+  const identity=whole?null:eyes||faces[0];
+  const mask={image:m.image,role:whole?(p.referenceMode==='appearance'?'appearance':'identity'):'detail',primary:whole,
+    part:'mask',maskNote:m.name+' · '+maskFits[m.fit][0]+'（'+choice.reason+'）',
+    maskGuide:'For the visible mask, '+maskFits[m.fit][1]+'. '+(whole?'Use this one masked portrait for the entire head, including eye identity. Reconstruct the pose, expression and gaze for this shot.':
+      'Use the mask image for its construction and pattern only. Ignore any older face covering in other images. Do not transfer the mask model’s identity.')};
+  const extra=remaining.filter(r=>!['eyes','hair'].includes(r.part));
+  const refs=[mask,identity,head&&!whole&&m.fit==='lower'&&detail('hair'),...extra].filter(Boolean);
+  return refs.filter((r,i)=>refs.findIndex(o=>o.image===r.image)===i).slice(0,limit);
+}
+
+function createMaskEditor({draft,el,button,mark,upload,locked,status,refresh}){
+  const lib=draft.maskLibrary||{items:[],mode:'auto',preferred:0};
+  const box=el('details',null,{class:'rr-slot',id:'rr-masks'});
+  const field=(title,element)=>{const wrap=el('label',title,{class:'rr-field',style:'display:block;margin:12px 0 6px'});wrap.append(element);return wrap;};
+  const help=text=>el('p',text,{class:'rr-help'});
+  const select=(id,choices,value,change)=>{
+    const node=el('select',null,{id});
+    for(const [k,v] of choices)node.append(el('option',v,{value:k}));
+    node.value=String(value);
+    node.onchange=()=>change(node.value);return node;
+  };
+  const picked=el('div'),cards=el('div'),result=el('div',null,{id:'rr-mask-result',role:'status'});
+  function dirty(){draft.maskLibrary=lib;mark();result.replaceChildren();}
+  const mode=select('rr-mask-mode',[['auto','按场景自动选款'],['fixed','固定使用默认款'],['off','不戴面具'],['legacy','沿用原有部位参考']],lib.mode,v=>{lib.mode=v;dirty();});
+  box.append(el('summary','面具库'),help('每人单独设置。未加款式时沿用原有参考。只拍手或纹身时不带面具。'),field('使用方式',mode),picked,cards);
+  const source=el('select',null,{id:'rr-mask-source'});
+  const originals=[...draft.identityImages];
+  originals.forEach((_,i)=>source.append(el('option','人物参考图 '+(i+1),{value:i})));
+  if(draft.detailImages.mask){source.append(el('option','原有面罩参考图',{value:originals.length}));originals.push(draft.detailImages.mask);}
+  function add(image,portrait){
+    if(lib.items.some(item=>item.image===image))return status('这张图已在面具库中。',true);
+    if(lib.items.length>=12)return status('每人最多添加 12 款。',true);
+    let n=1;while(lib.items.some(m=>m.name==='款式 '+n))n++;
+    lib.items.push({image,portrait,name:'款式 '+n,fit:'lower',scenes:[],words:''});
+    dirty();draw();cards.lastElementChild.open=true;
+  }
+  const actions=el('div',null,{class:'rr-actions'});
+  if(originals.length){
+    box.append(field('从已有参考添加',source));
+    actions.append(button('加入面具库',()=>{if(!locked())add(originals[source.value],Number(source.value)<draft.identityImages.length);},{id:'rr-mask-add'}));
+  }
+  const file=el('input',null,{type:'file',accept:'image/jpeg,image/png,image/webp',id:'rr-mask-file',hidden:''});
+  file.onchange=async()=>{const chosen=file.files[0];file.value='';if(chosen&&!locked())await upload(chosen,image=>add(image,false));};
+  actions.append(button('上传新款',()=>{if(!locked())file.click();}));
+  box.append(actions,file,help('同一场景有多款时优先默认款。自定义词优先于活动，活动优先于地点。请按照片实际情况选择佩戴方式。'));
+  function draw(){
+    cards.replaceChildren();picked.replaceChildren();
+    const options=lib.items.map((m,i)=>[i,m.name]);
+    if(options.length)picked.append(field('默认款',select('rr-mask-default',options,lib.preferred,v=>{lib.preferred=Number(v);dirty();})));
+    lib.items.forEach((m,i)=>{
+      const node=el('details',null,{style:'border-top:1px solid #8883;padding:12px 0;overflow-wrap:anywhere'});
+      const summary=el('summary'),label=el('span');
+      summary.append(el('img',null,{src:m.image,alt:'',loading:'lazy',style:'width:44px;height:44px;border-radius:10px;object-fit:cover;vertical-align:middle;margin-right:10px'}),label);
+      const update=()=>{label.textContent=m.name+' · '+maskFits[m.fit][0];picked.querySelector('select').options[i].textContent=m.name;};
+      update();
+      const name=el('input',null,{value:m.name,maxlength:32,id:'rr-mask-name-'+i});
+      name.oninput=()=>{m.name=name.value;dirty();update();};
+      const fit=select('rr-mask-fit-'+i,Object.entries(maskFits).map(([k,v])=>[k,v[0]]),m.fit,v=>{m.fit=v;dirty();update();});
+      const portrait=el('input',null,{type:'checkbox',id:'rr-mask-portrait-'+i});portrait.checked=m.portrait;
+      portrait.onchange=()=>{m.portrait=portrait.checked;dirty();};
+      const whole=el('label',null,{class:'rr-check'});whole.append(portrait,el('span','用这张图参考整个头部和眼睛'));
+      node.append(summary,el('img',null,{src:m.image,alt:'面具预览',class:'rr-image',loading:'lazy'}),field('款名',name),field('佩戴方式',fit),whole,
+        help('本人戴着面具的照片建议勾选，避免混入旧脸和其他眼睛。只参考款式时优先配眼部图，没有眼部图则搭配一张可用的人物图。'));
+      const tags=el('div',null,{style:'display:grid;grid-template-columns:1fr 1fr;gap:4px'});
+      for(const [key] of maskCues){
+        const tag=el('label',null,{class:'rr-check',style:'margin:0;min-height:36px'});
+        const check=el('input',null,{type:'checkbox',value:key});check.checked=m.scenes.includes(key);
+        check.onchange=()=>{m.scenes=check.checked?[...m.scenes,key]:m.scenes.filter(x=>x!==key);dirty();};
+        tag.append(check,el('span',key));tags.append(tag);
+      }
+      const words=el('input',null,{value:m.words,maxlength:200,placeholder:'例如 车库，garage'});
+      words.oninput=()=>{m.words=words.value;dirty();};
+      node.append(el('p','适用场景',{class:'rr-field'}),tags,field('自定义关键词（逗号分隔）',words),
+        button('移除此款',()=>{if(locked())return;lib.items.splice(i,1);if(i===lib.preferred)lib.preferred=0;else if(i<lib.preferred)lib.preferred--;dirty();draw();}));
+      cards.append(node);
+    });
+  }
+  draw();
+  if(draft.identityImages.length){
+    const crop=el('details',null,{style:'margin:14px 0'}),photo=el('img',null,{alt:'裁切预览',style:'display:block;width:100%;height:auto'});
+    const frame=el('div',null,{style:'position:relative;overflow:hidden;border-radius:12px'}),shade=el('div',null,{style:'position:absolute;bottom:0;left:0;right:0;background:#0a0a12ad;border-top:2px solid white'});
+    frame.append(photo,shade);
+    const cut=el('input',null,{type:'range',min:10,max:95,value:48,id:'rr-eye-cut'});cut.oninput=()=>shade.style.top=cut.value+'%';cut.oninput();
+    const idx=draft.primaryIndices[0]||0;
+    photo.src=draft.identityImages[idx];
+    crop.append(el('summary','从主图裁出眼部参考'),help('拖动分界线到双眼下方，保留上方区域。只更新眼部参考，原图保留。'),frame,field('保留范围',cut),
+      button('使用上方区域',()=>{
+        if(locked()||!photo.naturalWidth)return;
+        if(draft.detailImages.eyes&&!confirm('替换现有的眼部参考图？'))return;
+        const canvas=document.createElement('canvas'),h=photo.naturalHeight*Number(cut.value)/100;
+        const scale=Math.min(1,1200/Math.max(photo.naturalWidth,h));
+        canvas.width=Math.max(1,Math.round(photo.naturalWidth*scale));canvas.height=Math.max(1,Math.round(h*scale));
+        canvas.getContext('2d').drawImage(photo,0,0,photo.naturalWidth,h,0,0,canvas.width,canvas.height);
+        draft.detailImages.eyes=canvas.toDataURL('image/jpeg',.94);dirty();refresh();status('已生成眼部参考，请保存参考设置。');
+      },{id:'rr-eye-apply'}));
+    box.append(crop);
+  }
+  const scene=el('textarea',null,{rows:2,id:'rr-mask-scene',placeholder:'例如 在基地健身房对镜自拍，露出短发'});
+  scene.oninput=()=>result.replaceChildren();
+  box.append(field('试选场景',scene),button('试选面具（不生图）',()=>{
+    result.replaceChildren();
+    if(!scene.value.trim())return result.append(help('先写一句这位人物的场景。'));
+    try{
+      const clean=cleanMaskLibrary(lib,()=>true);
+      const shot=referenceShot(scene.value.trim());
+      const parts=referenceExplicitParts(shot.scene);
+      const choice=maskChoice(clean,maskSceneFor(shot.scene,[],0),parts.length?parts:shot.shot?.people?.length===1?shot.shot.people[0].parts:[]);
+      const item=choice?.item;
+      result.append(help(item?item.name+' · '+maskFits[item.fit][0]+' · '+choice.reason:choice?.reason||(parts.length?'局部镜头，不使用面具库':'沿用原有参考')));
+      if(item)result.append(el('img',null,{src:item.image,alt:'选中款式',class:'rr-image'}));
+    }catch(e){result.append(help(e.message));}
+  },{id:'rr-mask-preview'}),result);
+  return box;
+}
+
 /* Native Roche image references. No plugin registration, network interception or API key storage. */
 function createRocheReferenceEngine(bridge) {
   const pending = new Map();
@@ -39,6 +248,7 @@ function createRocheReferenceEngine(bridge) {
   function cleanProfile(value) {
     if (!value || typeof value !== 'object') throw new Error('参考设置格式不正确。');
     const result = blank();
+    if(value.maskLibrary&&typeof cleanMaskLibrary==='function')result.maskLibrary=cleanMaskLibrary(value.maskLibrary,validImage);
     result.enabled = value.enabled === true;
     result.identityMode = value.identityMode === 'always' ? 'always' : 'auto';
     const identities = value.identityImages === undefined ? (value.identityImage ? [value.identityImage] : []) : value.identityImages;
@@ -98,7 +308,7 @@ function createRocheReferenceEngine(bridge) {
     ].filter(Boolean).join(' ');
   }
   const hasFace=refs=>refs.some(ref=>ref.role==='identity'||ref.role==='appearance');
-  function personImages(profile,cue,limit,prioritize){
+  function personImages(profile,cue,limit,prioritize,scope){
     const parts=cue?.parts||[];
     const face=!parts.length||parts.includes('scene')||parts.includes('face');
     const indices=profile.identityImages.map((_,i)=>i);
@@ -109,6 +319,10 @@ function createRocheReferenceEngine(bridge) {
     let details=parts.filter(part=>profile.detailImages[part]).map(part=>({image:profile.detailImages[part],role:'detail',part}));
     const hair=details.find(ref=>ref.part==='hair');
     if(hair)details=[hair,...details.filter(ref=>ref!==hair)];
+    if(profile.maskLibrary&&scope){
+      const chosen=maskReferences(profile,scope,parts,portraits,details,limit);
+      if(chosen)return chosen;
+    }
     // Visible hair needs either its own reference or a second portrait when the
     // first portrait may be a full hood. Keep small accessory details after it.
     const leadingPortraits=parts.includes('hair')&&!hair?2:1;
@@ -140,7 +354,8 @@ function createRocheReferenceEngine(bridge) {
     if (p) {
       if (p.enabled) {
         const useIdentity = p.identityMode === 'always' || bridge.identityAllowed(prompt, opts.faceLockEntityId);
-        if (useIdentity) references.push(...personImages(p,opts.cue,maxIdentityImages,false));
+        if (useIdentity) references.push(...personImages(p,opts.cue,maxIdentityImages,false,
+          p.maskLibrary?maskSceneFor(opts.maskScene||prompt,[],0):null));
         if (useIdentity) appearance = p.appearance || '';
         skipped = !useIdentity && Boolean(p.identityImages.length || p.appearance);
         if (p.styleImage) references.push({ image: p.styleImage, role: 'style' });
@@ -161,6 +376,7 @@ function createRocheReferenceEngine(bridge) {
     });
     if (hasPersonReferences && !appearanceOnly) instructions.push('All identity references show the SAME person in different views or states, not separate characters. The PRIMARY references jointly define the identity: use their shared facial structure, age range, skin tone and distinctive marks. No single first image overrides the other PRIMARY images. Use SUPPLEMENTARY references for compatible details; do not blend incompatible faces or mask designs. Preserve the recognizable mask design when that mask is worn, but render it anew with perspective, fabric folds and lighting appropriate to the scene. Different hoods, head coverings and exposed-hair states are alternatives: follow the current scene, never combine them into one impossible outfit. Keep identity stable while allowing natural changes in expression, gaze, head angle, hair arrangement, body pose, framing and illumination. Do not paste or trace the reference head or repeat its fixed expression and composition. Follow explicit scene instructions for clothing and whether the face is covered. Do not copy this identity onto other people.');
     if(appearance)instructions.push((opts.cue?'Appearance of the subject’s visible parts only: ':'Stable appearance of the referenced subject: ')+appearance);
+    for(const [i,ref] of references.entries())if(ref.maskGuide)instructions.push('Image '+(i+1)+' for '+subjectName+': '+ref.maskGuide);
     if (hasPersonReferences) instructions.push(appearanceOnly ? appearanceRules(p) : naturalRules(p||blank()));
     if (style) instructions.push('Preferred visual style: ' + style);
     const content = opts.cue || hasPersonReferences && appearanceOnly
@@ -175,18 +391,19 @@ function createRocheReferenceEngine(bridge) {
     for (const listener of listeners) { try { listener(history); } catch (_) {} }
     if (record.state === 'failed') bridge.notify?.(record.message);
   }
-  function planSubjects(scene, subjects, useBoard=false) {
+  function planSubjects(scene, subjects, useBoard=false, maskScene=scene) {
     if(!Array.isArray(subjects)||!subjects.length||subjects.length>4)throw Error('只能为已确认的最多四位出镜人物使用参考图。');
     if(subjects.length===1){
-      const s=subjects[0],result=plan(scene,{},'',{cue:s.cue,rocheReferenceProfile:{...s.profile,identityMode:'always'},faceLockTargetName:(s.sceneRole==='char'?'main character / ':s.sceneRole==='user'?'user / ':'')+(s.person.name||s.person.handle)});
+      const s=subjects[0],result=plan(scene,{},'',{maskScene,cue:s.cue,rocheReferenceProfile:{...s.profile,identityMode:'always'},faceLockTargetName:(s.sceneRole==='char'?'main character / ':s.sceneRole==='user'?'user / ':'')+(s.person.name||s.person.handle)});
       result.references=result.references.map(r=>r.role!=='style'?{...r,subjectId:String(s.person.id),subjectName:s.person.name||s.person.handle}:r);return result;
     }
     const references=[],instructions=[];
     const includesAppearance=subjects.some(({profile})=>profile.referenceMode==='appearance');
-    const selections=subjects.map(subject=>{
+    const selections=subjects.map((subject,index)=>{
       const p=cleanProfile(subject.profile);
       if(!p.enabled||!p.identityImages.length)throw Error('有出镜人物未启用参考或没有人物图。');
-      return {subject,p,refs:personImages(p,subject.cue,Math.floor(maxIdentityImages/subjects.length),true)};
+      return {subject,p,refs:personImages(p,subject.cue,Math.floor(maxIdentityImages/subjects.length),true,
+        p.maskLibrary?maskSceneFor(maskScene,subjects,index):null)};
     });
     const board=Boolean(useBoard&&selections.length===2&&selections.every(({refs})=>refs.length));
     if(board)instructions.push('The first attachment is a reference board. Read the numbered tiles in each named column as that person’s references. Generate a single scene using the written camera angle, framing and proportions.');
@@ -197,6 +414,7 @@ function createRocheReferenceEngine(bridge) {
       const detailInstructions=[];
       for(const ref of refs){
         references.push({...ref,subjectId:String(subject.person.id),subjectName:name});
+        if(ref.maskGuide)detailInstructions.push((board?'Tile ':'Image ')+references.length+' for '+name+': '+ref.maskGuide);
         if(ref.role==='detail')detailInstructions.push(`Reference ${board?'tile':'image'} ${references.length} for ${name}: ${detailDirection(ref)}`);
         else imageNumbers.push(references.length);
       }
@@ -473,7 +691,7 @@ function createRocheReferenceUI(engine, bridge) {
         section.append(preview, file, actions); container.append(section);
       }
       const identities = el('div', null, { class: 'rr-slot' });
-      identities.append(el('h3', `人物参考 · ${draft.identityImages.length} / ${engine.maxIdentityImages}`, { class: 'rr-title' }), el('p', '单人会提交全部人物图。主参考可多选，原生锁脸中的一张只是连接入口。', { class: 'rr-help' }));
+      identities.append(el('h3', `人物参考 · ${draft.identityImages.length} / ${engine.maxIdentityImages}`, { class: 'rr-title' }), el('p', '单人最多提交 4 张人物和部位图，按画面与面具设置选取。主参考可多选，原生锁脸中的一张只是连接入口。', { class: 'rr-help' }));
       const grid=el('div',null,{class:'rr-reference-grid'});identities.append(grid);
       draft.identityImages.forEach((image, index) => {
         const item = el('div', null, { class: 'rr-identity-item' });
@@ -508,6 +726,16 @@ function createRocheReferenceUI(engine, bridge) {
         draft.primaryIndices.push(draft.identityImages.length); draft.identityImages.push(image); mark(); drawEditor();
       }));
       editor.append(identities);
+      if(bridge.pluginMode&&typeof createMaskEditor==='function'){
+        editor.append(createMaskEditor({draft,el,button,mark,locked:()=>busy||uploading,status:setStatus,
+          refresh:()=>{drawEditor();editor.querySelector('#rr-masks').open=true;},
+          upload:async(file,done)=>{
+            const owner=draft;uploading++;saveButton.disabled=true;target.disabled=true;editor.inert=true;
+            try{const image=await readImage(file);if(draft===owner)done(image);}
+            catch(error){setStatus(error.message,true);}
+            finally{uploading--;saveButton.disabled=target.disabled=editor.inert=busy||uploading>0;}
+          }}));
+      }
       if(bridge.pluginMode){
         const details=el('details',null,{class:'rr-slot',id:'rr-detail-images'});
         details.append(el('summary','可见部位参考（选填）'),el('p','只需上传想固定的细节，建议裁到对应部位。清楚描述角度或特写时，插件按本轮画面挑选。',{class:'rr-help'}));
@@ -581,7 +809,7 @@ function createRocheReferenceUI(engine, bridge) {
         const requestInfo=requestSummary(row);
         if(requestInfo)item.append(el('p',requestInfo));
         if(row.presetLabel)item.append(el('p','本次配置：'+row.presetLabel));
-        if(row.photoStyle)item.append(el('p','拍法：'+row.photoStyle));
+        if(row.photoStyle)item.append(el('p','拍法：'+row.photoStyle+(row.composition?' · '+row.composition:'')));
         if(row.source)item.append(el('p','角色确认依据：'+row.source));
         item.append(el('p',row.message+(row.skipped?' 本场景跳过了人物参考。':''),{style:'white-space:pre-wrap'}));
         if(row.references||row.prompt){
@@ -604,7 +832,7 @@ function createRocheReferenceUI(engine, bridge) {
     importFile.addEventListener('change', async () => { if(busy||uploading)return; const file = importFile.files[0]; if (!file) return; if (file.size > 150 * 1024 * 1024) return setStatus('备份文件过大。', true); try { const data = JSON.parse(await file.text()); if (data.format !== 'roche-native-image-references') throw new Error('请选择本功能导出的参考设置文件。'); if (!confirm('导入会覆盖 ID 匹配角色的参考设置，以及备份中包含的对应角色预设库，不修改聊天记录。继续？')) return; await presetTask(async()=>{const result = await engine.importProfiles(data); draft = engine.profile(selectedId);restorePresetSelection();drawEditor(); setStatus(`已恢复 ${result.saved} 个角色、${result.presetsSaved||0} 个预设，跳过 ${result.skipped} 个未匹配角色。`);}); } catch (error) { setStatus(error.message, true); } finally { importFile.value = ''; } });
     backups.append(backupActions, importFile); body.append(backups, status);
     const protectionSection=body.querySelector('details:has(#rr-protection)');if(protectionSection)body.insertBefore(protectionSection,adapterBox);
-    const footerNote = el('small', '未修改'), saveButton = button('保存参考设置', async () => { if (busy || uploading || !selectedId) return; busy = true; saveButton.disabled = true; target.disabled = true; editor.inert=true;presetSelect.disabled=true;presetName.disabled=true;try { draft = await engine.save(selectedId, draft); dirty = false; footerNote.textContent = '已保存'; restorePresetSelection();drawPresets(); setStatus(bridge.pluginMode ? '已保存。可回到原聊天或相册生成，之后在本面板查看提交张数。' : '已保存。该角色下一次原生生图会使用这套设置。'); } catch (error) { setStatus('保存失败：' + error.message, true); } finally { busy = false; saveButton.disabled = false; target.disabled = false;editor.inert=false;presetSelect.disabled=false;presetName.disabled=false;drawPresets(); } }, { class: 'rr-primary', id: 'rr-save' });
+    const footerNote = el('small', '未修改'), saveButton = button('保存参考设置', async () => { if (busy || uploading || !selectedId) return; busy = true; saveButton.disabled = true; target.disabled = true; editor.inert=true;presetSelect.disabled=true;presetName.disabled=true;try { await engine.save(selectedId, draft); dirty = false; footerNote.textContent = '已保存'; restorePresetSelection();drawPresets(); setStatus(bridge.pluginMode ? '已保存。可回到原聊天或相册生成，之后在本面板查看提交张数。' : '已保存。该角色下一次原生生图会使用这套设置。'); } catch (error) { setStatus('保存失败：' + error.message, true); } finally { busy = false; saveButton.disabled = false; target.disabled = false;editor.inert=false;presetSelect.disabled=false;presetName.disabled=false;drawPresets(); } }, { class: 'rr-primary', id: 'rr-save' });
     footer.append(footerNote, saveButton);
     target.addEventListener('change', () => { if (dirty && !confirm('当前角色的修改还未保存，放弃修改并切换？')) { target.value = selectedId; return; } selectedId = target.value;draft = engine.profile(selectedId);restorePresetSelection(); dirty = false; footerNote.textContent = '未修改'; drawEditor(); setStatus(''); });
     selectedId = target.value; draft = selectedId ? engine.profile(selectedId) : engine.blank(); restorePresetSelection();drawEditor();
@@ -617,6 +845,7 @@ function createRocheReferenceUI(engine, bridge) {
 // Cast information travels with the native image directive. No extra model call.
 const referenceCastInstruction = `[ROCHE_REFERENCE_CAST_V1]
 仅补充原生 [图片] 描述的元信息，不改变剧情、角色设定、回复格式或图片触发频率。
+线下照片先选一个正在发生的动作或反应来拍。保留指定视角与构图。未指定时，按情节在环境、动作中景和细节特写间变化，避免连续几张都变成相同角度的半身摆拍。
 每条 [图片] 描述末尾自动加一个 [[RR:...]]，表示这张画面中实际可见的人物：char=本线下对话【参与角色列表】中的主角色；user=上文 User 本人；other=任何其他人物（同事、朋友、路人等）。不是整段剧情提到的人，拍摄者、回忆和画外人物不算出镜。
 只允许这些写法：[[RR:char]]、[[RR:user]]、[[RR:char,user]]、[[RR:char,other]]、[[RR:user,other]]、[[RR:char,user,other]]、[[RR:other]]、[[RR:none]]。无人风景/物品用 none。多人不等于 user 在场，不能凭 1boy/1girl 或两个人就添加 user。
 图片描述仍按原生要求用英文。自动在对应人物描写前用 main character 或 user 指明谁是谁；其他人物用自己的名字/特征。保留原生 [图片] 标签，元信息与描述放同一行，普通剧情正文不显示元信息。不要让用户手填这些内容。`;
@@ -1020,7 +1249,22 @@ function onlineReferencePhotoStyle(context, value) {
 }
 
 function referencePhotoStyleForScene(context,value){
-  return context?.channel==='offline'?offlineReferencePhotography:onlineReferencePhotoStyle(context,value);
+  if(context?.channel!=='offline')return onlineReferencePhotoStyle(context,value);
+  const scene=String(context.scene||'').replace(/\[\[RR[^\n]*?\]\]/gi,'');
+  const view=context.shot?.view;
+  const framing=[
+    [/\b(?:close[- ]?up|macro|detail shot|only (?:his|her|the) hands?|tight crop)\b|特写|只拍|局部/i,'局部特写','Keep the tight crop on the stated detail. Do not zoom out to show faces.'],
+    [/\b(?:mirror|reflection)\b|对镜|镜中/i,'镜中取景','Keep the camera and reflected gestures consistent with the mirror.'],
+    [/\b(?:pov|first.person)\b|第一视角|第一人称/i,'第一视角','Only include what the viewpoint character can actually see from that position.'],
+    [/\bselfie\b|自拍/i,'自拍','Use the stated selfie viewpoint and its real arm-length perspective.'],
+    [/\b(?:wide (?:shot|angle)|full[- ]body|medium shot|over.the.shoulder|portrait|low angle|high angle)\b|全景|远景|半身|全身|俯拍|仰拍|过肩/i,'指定构图','Respect the requested crop and camera height exactly.'],
+    [/\b(?:walk\w*|run(?:s|ning)?|leav\w+|arriv\w+|cross\w*|street|landscape)\b|走进|走过|跑步|街头|风景/i,'环境与动线','Leave room in the direction of movement and show how the action relates to the setting.'],
+    [/\b(?:cook\w*|stir\w*|pour\w*|chop\w*|fix\w*|tying|wip\w*|reach\w*|lifting)\b|做饭|切菜|倒水|整理|擦拭|伸手|举铁/i,'动作中景','Frame the existing gesture and its object together, leaving enough context for the motion to read.'],
+    [/\b(?:laugh\w*|smil\w*|talk\w*|whisper\w*|hug\w*|embrac\w*|convers\w*)\b|笑|交谈|说话|低语|拥抱/i,'互动反应','Catch the reaction during the exchange. Let each visible person turn or look toward what prompted it.']
+  ];
+  const chosen=view&&view!=='external'&&!framing[0][0].test(scene)?framing[{mirror:1,pov:2,selfie:3}[view]]:framing.find(([re])=>re.test(scene));
+  const [label,hint]=chosen?chosen.slice(1):['场景抓拍','Frame the most informative instant of the action, including the surroundings only where they explain it.'];
+  return {...offlineReferencePhotography,composition:label,prompt:offlineReferencePhotography.prompt+' Where framing is open: '+hint};
 }
 
 function applyReferencePhotoStyle(prompt, style, usesIdentity, emptyScene=false) {
@@ -1227,7 +1471,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     }else if(form)headers.delete('content-type');
     else headers.set('content-type','application/json');
     record.prompt=prompt;
-    if(style?.prompt){record.photoStyle=style.label;record.message+=' 已应用线上拍法。';}
+    if(style?.prompt){record.photoStyle=style.label;record.message+=context?.channel==='offline'?' 已应用线下拍法。':' 已应用线上拍法。';}
     const base=info.req?new Request(info.req,{...init,body:outgoing,headers}):input;
     return passThrough(base,info.req?undefined:{...init,body:outgoing,headers},record);
   }
@@ -1365,13 +1609,20 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
       : withCues;
     const separate=info.context?.paired&&(subjects.length===2||info.context.otherPeople||String(person.id)!==String(info.context.anchorPerson.id));
     const useBoard=Boolean(boardMode?.()&&makeBoard);
+    const maskScene=(info.context||requestContext)?.scene||scenePrompt;
     let plan;
     try{plan=sceneOnly?{references:[],prompt:scoped||info.context.nativeLockOff?scenePrompt:[profile.stylePrompt,info.context.scene].filter(Boolean).join('\n\n')}:
-      scoped?engine.planSubjects(scenePrompt,subjects,useBoard):separate?engine.planSubjects(info.context.scene,subjects,useBoard):
-        engine.plan(scenePrompt,{},'',{cue:subjects[0]?.cue,rocheReferenceProfile:{...profile,identityMode:'always'},faceLockTargetName:person.handle||person.name});}
+      scoped?engine.planSubjects(scenePrompt,subjects,useBoard,maskScene):separate?engine.planSubjects(info.context.scene,subjects,useBoard,maskScene):
+        engine.plan(scenePrompt,{},'',{maskScene,cue:subjects[0]?.cue,rocheReferenceProfile:{...profile,identityMode:'always'},faceLockTargetName:person.handle||person.name});}
     catch{return blocked('人物参考设置无法读取，请重新保存双方的参考设置。',prompt);}
     let decision=info.context?.decision||'';
-    const noMatchingPartImages=!sceneOnly&&!plan.references.length&&subjects.some(subject=>subject.cue);
+    const omittedMasks=!sceneOnly&&!plan.references.some(r=>r.role!=='style')&&subjects.some(s=>{
+      const lib=s.profile.maskLibrary;
+      return lib&&(lib.mode==='off'||lib.mode!=='legacy'&&lib.items?.length)&&
+        (!s.cue?.parts?.length||s.cue.parts.some(p=>['scene','face','mask'].includes(p)));
+    });
+    if(omittedMasks)plan.prompt+='\n\nRespect the requested head coverage. Do not copy a mask from an unrelated photo or style reference.';
+    const noMatchingPartImages=!sceneOnly&&!plan.references.length&&(omittedMasks||subjects.some(subject=>subject.cue));
     const useAppearanceText=noMatchingPartImages&&subjects.some(subject=>subject.profile.appearance?.trim());
     if(noMatchingPartImages){
       sceneOnly=true;
@@ -1400,7 +1651,8 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     const signature=JSON.stringify([info.target,prompt,subjects.map(s=>[s.profile.id,s.profile.updatedAt]),info.context?.anchorProfile?.updatedAt,plan.prompt,imageField,info.envelope?.headers||[...info.headers],[...info.body].filter(([key])=>!['image','image[]','prompt'].includes(key))]);
     if(pending.has(signature)) return (await pending.get(signature)).clone();
     const primaryCount=plan.references.filter(r=>r.role==='identity'&&r.primary).length;
-    const decisionPrefix=decision?decision+'。':'';
+    const selectedMasks=plan.references.filter(r=>r.maskNote).map(r=>(r.subjectName||person?.name||'')+' '+r.maskNote);
+    const decisionPrefix=(decision?decision+'。':'')+(selectedMasks.length?'面具库 · '+selectedMasks.join('、')+'。':omittedMasks?'已排除不适用的面具图，未附人物图。':'');
     const record={time:Date.now(),entity:sceneOnly?'当前场景':subjects.map(s=>s.person.name||s.person.handle).join(' + '),count:attachments.length,mode:sceneOnly?'无人物参考':info.context?.paired?(subjects.length===2?'双人分别参考':info.context.otherPeople?'其他人物同场，仅附已绑定人物参考':String(person.id)!==String(info.context.anchorPerson.id)?'user 单人参考':'角色单人参考'):`锁脸多图（主参考 ${primaryCount} 张）`,source:info.context?.source||(nativeAnchorFallback?'原生锁脸图片及角色绑定；来源未确认，只使用原生绑定角色，未追加 user':'原生锁脸图片及角色绑定'),state:'running',stage:'preparing',job:(info.context||requestContext)?.job,message:decisionPrefix+'正在准备图片请求。',presetLabel:subjects.map(s=>(s.person.name||s.person.handle)+'：'+(presetLabel?.(s.profile)||'自定义参考设置')).join('；'),references:attachments.map(ref=>({...ref})),prompt:plan.prompt};
     if(noMatchingPartImages){
       record.entity=subjects.map(s=>s.person.name||s.person.handle).join(' + ');
@@ -1411,6 +1663,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     else if(plan.references.length&&plan.references.every(r=>r.role==='style'))record.mode='仅画风参考';
     if(plan.board){record.mode='双人参考板';record.referenceCount=plan.references.filter(ref=>ref.role!=='style').length;}
     if(style?.prompt)record.photoStyle=style.label;
+    if(style?.composition)record.composition=style.composition;
     engine.report(record);
     const task=(async()=>{
       try{
@@ -1954,7 +2207,7 @@ function resolvePairedReference(store,hits,profiles){
 function referenceHistorySnapshot(rows,now=Date.now()) {
   return rows.filter(r=>Number.isFinite(r.time)&&now-r.time<7*86400000).slice(0,12).map(r=>{
     const result={};
-    for(const key of ['time','entity','mode','count','state','message','presetLabel','kind','source','photoStyle','stage','sentCount','referenceCount','httpStatus','imageField'])
+    for(const key of ['time','entity','mode','count','state','message','presetLabel','kind','source','photoStyle','composition','stage','sentCount','referenceCount','httpStatus','imageField'])
       if(typeof r[key]==='string')result[key]=r[key].slice(0,2000);else if(typeof r[key]==='number')result[key]=r[key];
     return result;
   });
@@ -1998,7 +2251,7 @@ function createReferenceAlbum({store,enabled}){
     const {contacts,conversations}=store();
     const owners=(contacts||[]).filter(c=>(c.name||(conversations||[]).find(chat=>chat.id===c.id)?.handle)===name);
     if(owners.length!==1)return null;
-    const instruction='\n\n每张 Scene 请用姓名或称呼指明画面中确实看得见、能辨认的已知人物。相册主人、拍摄者或回忆里提到的人未出镜时，不要把其名字写成画面人物。风景和物品不加人物。保留原 Scene 格式。\n'+referenceShotInstruction;
+    const instruction='\n\n每张 Scene 请用姓名或称呼指明画面中确实看得见、能辨认的已知人物。相册主人、拍摄者或回忆里提到的人未出镜时，不要把其名字写成画面人物。风景和物品不加人物。未指定构图时，围绕每张照片的一次动作或反应取景，连续几张在环境、动作中景与局部细节间自然变化，避免重复摆拍。保留指定的镜头与原 Scene 格式。\n'+referenceShotInstruction;
     const append=v=>typeof v==='string'?v+instruction:[...v,{...(v[0]?.type?{type:'text'}:{}),text:instruction}];
     if(message)message.content=append(system);
     else if(data.system!==undefined)data.system=append(system);
@@ -2127,7 +2380,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.7.13';
+  const ID='roche-reference-plus', VERSION='0.8.0';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='native', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
