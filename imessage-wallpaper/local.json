@@ -1,8 +1,8 @@
 {
   "id": "roche-imessage-voice-motion",
   "name": "iMessage 稳定壁纸毛玻璃与全段语音",
-  "version": "0.4.16",
-  "description": "自动壁纸下，气泡完整滑过输入框后方，从输入框下沿到屏幕底部渐隐。保留顶底栏轻磨砂、聊天末尾留白、固定日夜模式与 User 气泡。",
-  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.16/plugin.js",
-  "hash": "b84dbb4358175bfe5db2e4836e14ad686b517b2c5f30766d644d4edf348aff62"
+  "version": "0.4.17",
+  "description": "引用按原消息作者配色，引用我的话用蓝底白字，引用对方保留自适应磨砂和淡边。支持双方自引，信息不足时保留中性色。",
+  "entry": "https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/imessage-wallpaper/releases/0.4.17/plugin.js",
+  "hash": "fd0c7ba0f218295f9a7c2801b665f59d40ebddd733e93c6ba271304361b8b251"
 }
