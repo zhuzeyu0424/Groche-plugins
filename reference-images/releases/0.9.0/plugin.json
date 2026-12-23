@@ -1,0 +1,7 @@
+{
+  "id": "roche-reference-plus",
+  "name": "锁脸多图参考",
+  "version": "0.9.0",
+  "description": "露发整体参考、自然表情与正负提示词、分区纹身、面罩裁剪、双人分栏和免费提交预览。",
+  "entry": "roche-reference-plus.js"
+}
