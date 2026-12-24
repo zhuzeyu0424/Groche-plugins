@@ -1,10 +1,30 @@
-# 锁脸多图参考 0.9.0
+# 锁脸多图参考 0.9.1
 
-[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.9.0) · [上一版 0.8.0](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.8.0/plugin.json)
+[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.9.1) · [上一版 0.9.0](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.9.0/plugin.json)
 
-## 从 0.8.0 更新
+## 0.9.1 的自然抓拍
 
-在原来的 Roche 中更新「锁脸多图参考」，刷新一次，确认版本为 0.9.0。不要清除站点数据。原照片、面具库和预设仍沿用。新功能适用于所有角色和人设。
+线下重复场景未指定构图时，插件根据照片编号或场景选择取景建议。指定镜头和局部特写优先。雪地保留明暗纹理，暖光集中在光源附近，夜景保留暗部。表情和视线由动作与情绪决定。以上是给模型的文字提示，不能保证每次效果。
+
+### 推荐的全局正负词
+
+在 Roche 的全局生图设置中分别填写。可先备份旧词。不要在插件的「补充正向提示词」和「补充负向提示词」里重复粘贴。全局设置会影响共用该配置的其他照片。
+
+**正向**
+
+```text
+An everyday phone photo taken in the middle of a real moment. Use the available light and a gentle, true-to-life colour balance. Keep colours slightly subdued, whites clean, shadows soft but readable, and highlights small. Preserve the texture of fabric, natural skin variation and fine stray hairs where visible. If people are present, let their attention follow what is happening. Catch a shift of weight, a glance or a reaction just forming when it fits. Keep the requested viewpoint, mood and framing.
+```
+
+**负向**
+
+```text
+oversaturation, orange skin, heavy colour grading, artificial HDR, glowing outlines, over-sharpening, aggressive background blur, studio fill light, beauty filters, airbrushed skin, doll-like features, frozen expressions, vacant stares, stiff posing, distorted hands, extra fingers, duplicate people, watermarks
+```
+
+## 从 0.9.0 更新
+
+在原来的 Roche 中更新「锁脸多图参考」，刷新一次，确认版本为 0.9.1。不要清除站点数据。原照片、面具库和预设仍沿用。新功能适用于所有角色和人设。
 
 打开「管理人物与画风参考」，在「为谁设置」里选人，设置好后点「保存参考设置」。
 

@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.9.0 */
+/* Roche reference enhancement 0.9.1 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -28,9 +28,9 @@ function rocheFetchCoordinator(){
 // Optional, per-owner data. Keep older profiles and their preset snapshots unchanged.
 const portraitSlots={lookA:'露发整体形象 1',lookB:'露发整体形象 2',upper:'上臂纹身',forearm:'前臂纹身',wrist:'手腕纹身'};
 const portraitDirections={
-  phone:['原生手机实拍','Everyday phone exposure, lifelike texture and ordinary depth of field.','beauty filters, HDR halos, waxy skin'],
-  soft:['低饱和生活感','Keep the light of the room, muted but distinct colours, soft tonal transitions and true skin tones.','oversaturation, orange skin, crushed shadows, glossy retouching'],
-  close:['恋人视角抓拍','Keep the given viewpoint. Catch a small reaction to the person or activity already present, with casual framing and believable distance.','rehearsed poses, matching frozen smiles, forced eye contact'],
+  phone:['原生手机实拍','Use ordinary phone optics, true material colours, a gentle falloff in focus and a little sensor texture only in deep shade.','beauty mode, crunchy sharpening, artificial lens blur'],
+  soft:['低饱和生活感','Unless the scene calls for a specific palette, keep strong colours like reds and greens subdued but distinct. Preserve subtle differences in skin, cloth and shadow. Let neutral surfaces stay close to neutral away from coloured light.','all-over amber tint, crushed blacks, grey wash, synthetic glow'],
+  close:['恋人视角抓拍','Use the stated camera position. If people interact, time the shot to one person responding to the other. Keep their different rhythms, weight and distance.','synchronised posing, forced smiles, staged embrace'],
   off:['沿用原拍法','','']
 };
 function cleanPortraitDetails(raw,valid){
@@ -53,9 +53,12 @@ function portraitPrompt(text,profile,channel,refs){
   if(channel==='online'&&!d.online)return text;
   const [,pos,neg]=portraitDirections[d.tone]||portraitDirections.soft;
   const face=refs.some(r=>['identity','appearance'].includes(r.role)||r.part==='eyes'||r.part==='look');
-  const gaze=face&&pos?'Let open eyes converge on the actual focus of attention. Eyelids, brows and cheek tension respond to this moment, even above a mask. Respect closed eyes, occlusion and intentional camera contact.':'';
-  const avoid=[neg,face&&neg?'fixed stare, copied reference expressions':'',d.negative].filter(Boolean).join(', ');
-  const addition=[pos,gaze,d.positive,avoid?'Avoid: '+avoid:''].filter(Boolean).join(' ');
+  const gaze=face&&pos?'Keep the requested emotion. Let open eyes converge on the actual point of interest. The lids and brows can move with a reaction, even above a mask. Respect closed eyes and deliberate camera contact.':'';
+  // Roche can already include global photography settings. Keep its text verbatim.
+  const prior=text.toLowerCase();
+  const negatives=[neg,face&&neg?'fixed glassy stare, copied reference expressions':'',d.negative].filter(Boolean);
+  const avoid=negatives.filter(s=>!prior.includes(s.toLowerCase())).join(', ');
+  const addition=[pos,gaze,d.positive,avoid?'Avoid: '+avoid:''].filter(s=>s&&!prior.includes(s.toLowerCase())).join(' ');
   return addition&&!text.includes(addition)?text+'\n\n'+addition:text;
 }
 
@@ -337,7 +340,7 @@ function addPortraitControls({editor,draft,el,button,slot,mark,engine,bridge,per
   menu(ink,'side','本人哪只手臂',{'':'按场景与原图',left:'左臂',right:'右臂'});
   menu(ink,'top','图案上方朝向',{'':'按原图',shoulder:'肩膀',wrist:'手腕'});
   for(const key of ['upper','forearm','wrist'])slot(key,portraitSlots[key],'',d,ink);
-  const tone=panel('tones','拍照风格与正负提示词','默认仅在线下人物照使用。沿用原拍法可关闭内置词，补充词仍会保留。多人照使用首位匹配人物的拍法。');
+  const tone=panel('tones','拍照风格与正负提示词','默认只给线下人物照追加这组词。全局已填的词不必重复。选「沿用原拍法」关闭这组内置词，保留补充词与基础取景。多人照跟随首位匹配人物。');
   const mode=menu(tone,'tone','内置拍法',Object.fromEntries(Object.entries(portraitDirections).map(([k,v])=>[k,v[0]])),'soft');
   const sample=help('');tone.append(sample);
   const show=()=>{const [,pos,neg]=portraitDirections[mode.value];sample.textContent=pos?'正向 · '+pos+'  负向 · '+neg:'已关闭内置词';};
@@ -1054,7 +1057,7 @@ function createRocheReferenceUI(engine, bridge) {
 // Cast information travels with the native image directive. No extra model call.
 const referenceCastInstruction = `[ROCHE_REFERENCE_CAST_V1]
 仅补充原生 [图片] 描述的元信息，不改变剧情、角色设定、回复格式或图片触发频率。
-线下照片先选一个正在发生的动作或反应来拍。保留指定视角与构图。未指定时，按情节在环境、动作中景和细节特写间变化，避免连续几张都变成相同角度的半身摆拍。
+线下照片保留指定的视角、表情和光线。未指定时抓住本轮有变化的一瞬，写具体的动作、重心或反应。同一地点连续拍摄时，让新动作决定镜头远近，别反复写成低头侧脸、托下巴或两人同时望向同处。只有剧情中实际存在的灯光才写入画面，避免给每张照片套上金色柔光、电影调色和人像虚化。
 每条 [图片] 描述末尾自动加一个 [[RR:...]]，表示这张画面中实际可见的人物：char=本线下对话【参与角色列表】中的主角色；user=上文 User 本人；other=任何其他人物（同事、朋友、路人等）。不是整段剧情提到的人，拍摄者、回忆和画外人物不算出镜。
 只允许这些写法：[[RR:char]]、[[RR:user]]、[[RR:char,user]]、[[RR:char,other]]、[[RR:user,other]]、[[RR:char,user,other]]、[[RR:other]]、[[RR:none]]。无人风景/物品用 none。多人不等于 user 在场，不能凭 1boy/1girl 或两个人就添加 user。
 图片描述仍按原生要求用英文。自动在对应人物描写前用 main character 或 user 指明谁是谁；其他人物用自己的名字/特征。保留原生 [图片] 标签，元信息与描述放同一行，普通剧情正文不显示元信息。不要让用户手填这些内容。`;
@@ -1444,7 +1447,7 @@ const REFERENCE_PHOTO_STYLES = Object.freeze({
 
 const offlineReferencePhotography = Object.freeze({
   label: '线下自然抓拍',
-  prompt: 'Catch a fleeting moment of the activity already in the scene. Keep the specified camera viewpoint and framing. Where color and light are open, use restrained saturation, realistic skin tones, soft local contrast and natural shadows, with the color of the existing light. Keep the expression the scene requests. Otherwise, let each visible person react subtly to their activity or conversation partner, with relaxed facial muscles and their own natural line of sight.'
+  prompt: 'Preserve the stated action, viewpoint, mood and lighting. Where color and light are open, use restrained saturation, realistic skin tones, soft local contrast and gentle highlight roll-off. Keep the shadows shaped by the actual light sources.'
 });
 
 function referencePhotoStyle(value) {
@@ -1457,28 +1460,63 @@ function onlineReferencePhotoStyle(context, value) {
     : REFERENCE_PHOTO_STYLES.original;
 }
 
+function locationLight(scene){
+  // Use scene words, never the reference descriptions or negative prompt.
+  if(/(?:单色|黑白|霓虹|高饱和|浓郁色彩|暖色滤镜|胶片调色)|\b(?:monochrome|black and white|neon|highly saturated|vivid colou?rs?|colour graded|color graded)\b/i.test(scene))return '';
+  const snow=/积雪|白雪|雪地|雪景|下雪|飘雪|雪山|\bsnow(?:y|fall|ing|flakes?)?\b/i.test(scene);
+  const lamp=/灯光|灯串|彩灯|路灯|暖灯|灯笼|烛光|壁炉|暖光|\b(?:lamps?|lanterns?|candles?|candlelight|fireplace|fairy lights|warm light(?:s|ing)?|streetlights?|string lights|christmas lights)\b/i.test(scene);
+  const night=/夜晚|夜里|夜景|深夜|暮色|傍晚|极光|\b(?:night|nighttime|dusk|twilight|aurora|northern lights)\b/i.test(scene);
+  return [
+    snow?'Retain the texture of snow and subtle colour in its shadows. Let it reflect the sky and nearby light.':'',
+    lamp?'Keep pools of warmth local to the lights. Let the rest of the frame retain its ambient white balance.':'',
+    night?'Keep night shadows dark and readable. Small lights stay small, with a natural drop in brightness.':''
+  ].filter(Boolean).join(' ');
+}
+
+function unscriptedFraming(job,scene){
+  // Stable for retries. No cross-chat state or request identifiers leave this function.
+  const variations=[
+    'Include a little space around the action so the location remains legible.',
+    'Let the main gesture sit just off centre, with its immediate context in view.',
+    'Use a comfortable observation distance. Frame the change in movement as it happens.',
+    'Choose a vantage point that shows how the action relates to its surroundings.'
+  ];
+  let n=0;
+  for(const char of String(job?.id||scene))n=(n*33+char.codePointAt(0))>>>0;
+  return variations[n%variations.length];
+}
+
 function referencePhotoStyleForScene(context,value){
   if(context?.channel!=='offline')return onlineReferencePhotoStyle(context,value);
-  const scene=String(context.scene||'').replace(/\[\[RR[^\n]*?\]\]/gi,'');
+  const scene=String(context.scene||'').replace(/\[\[RR[^\n]*?\]\]/gi,'').split(/\bAvoid\s*:/i)[0];
   const view=context.shot?.view;
   const framing=[
     [/\b(?:close[- ]?up|macro|detail shot|only (?:his|her|the) hands?|tight crop)\b|特写|只拍|局部/i,'局部特写','Keep the tight crop on the stated detail. Do not zoom out to show faces.'],
     [/\b(?:mirror|reflection)\b|对镜|镜中/i,'镜中取景','Keep the camera and reflected gestures consistent with the mirror.'],
     [/\b(?:pov|first.person)\b|第一视角|第一人称/i,'第一视角','Only include what the viewpoint character can actually see from that position.'],
     [/\bselfie\b|自拍/i,'自拍','Use the stated selfie viewpoint and its real arm-length perspective.'],
-    [/\b(?:wide (?:shot|angle)|full[- ]body|medium shot|over.the.shoulder|portrait|low angle|high angle)\b|全景|远景|半身|全身|俯拍|仰拍|过肩/i,'指定构图','Respect the requested crop and camera height exactly.'],
+    [/\b(?:wide (?:shot|angle)|full[- ]body|medium shot|over.the.shoulder|portrait|low angle|high angle|side (?:view|profile)|profile view|eye.level|frontal view|top.down|bird.s.eye|(?:wide|medium|low|high)[- ]angle|full[- ]length|three.quarter view|from behind|from above|waist.up|head.and.shoulders|overhead|long shot)\b|全景|远景|近景|中景|半身|全身|俯拍|仰拍|过肩|侧脸|侧面|背影|背后|平视/i,'指定构图','Respect the requested crop and camera height exactly.'],
     [/\b(?:walk\w*|run(?:s|ning)?|leav\w+|arriv\w+|cross\w*|street|landscape)\b|走进|走过|跑步|街头|风景/i,'环境与动线','Leave room in the direction of movement and show how the action relates to the setting.'],
     [/\b(?:cook\w*|stir\w*|pour\w*|chop\w*|fix\w*|tying|wip\w*|reach\w*|lifting)\b|做饭|切菜|倒水|整理|擦拭|伸手|举铁/i,'动作中景','Frame the existing gesture and its object together, leaving enough context for the motion to read.'],
-    [/\b(?:laugh\w*|smil\w*|talk\w*|whisper\w*|hug\w*|embrac\w*|convers\w*)\b|笑|交谈|说话|低语|拥抱/i,'互动反应','Catch the reaction during the exchange. Let each visible person turn or look toward what prompted it.']
+    [/\b(?:laugh\w*|smil\w*|talk\w*|whisper\w*|hug\w*|embrac\w*|convers\w*|kiss\w*|cuddl\w*|chatting)\b|笑|交谈|说话|低语|拥抱|亲吻|相拥/i,'互动反应','Time the shot to a visible response in the exchange. Keep the gesture and the response distinct.']
   ];
   const chosen=view&&view!=='external'&&!framing[0][0].test(scene)?framing[{mirror:1,pov:2,selfie:3}[view]]:framing.find(([re])=>re.test(scene));
-  const [label,hint]=chosen?chosen.slice(1):['场景抓拍','Frame the most informative instant of the action, including the surroundings only where they explain it.'];
-  return {...offlineReferencePhotography,composition:label,prompt:offlineReferencePhotography.prompt+' Where framing is open: '+hint};
+  const [label,hint]=chosen?chosen.slice(1):['场景抓拍',''];
+  const partial=context.shot?.people?.some(p=>p.parts?.length&&!p.parts.includes('scene'));
+  const open=!partial&&(!chosen||framing.indexOf(chosen)>=5);
+  const variation=open?unscriptedFraming(context.job,scene):'';
+  const direction=[offlineReferencePhotography.prompt,locationLight(scene),hint,variation].filter(Boolean).join(' ');
+  return {...offlineReferencePhotography,composition:label,prompt:direction};
 }
 
 function applyReferencePhotoStyle(prompt, style, usesIdentity, emptyScene=false) {
   if (!style?.prompt) return prompt;
   if (emptyScene && style.emptyPrompt) return prompt+'\n\n'+style.emptyPrompt;
+  if(style.composition){
+    const focus=usesIdentity?' Use the identity photos for stable features only. Leave the reference pose, expression, background and lighting behind.':'';
+    return prompt+'\n\nPhotography direction for this new image: '+style.prompt+
+      ' Keep the original cast, setting and crop. Only visible details belong in the frame.'+focus;
+  }
   const framing = 'Photography direction for this new image: ' + style.prompt +
     ' Use this direction in place of generic centered portrait framing, studio polish or default camera language. Preserve the current scene’s people, action, setting, clothing and any story-specific viewpoint or light. Avoid adding subjects or staging a portrait just to show a face.';
   const identity = usesIdentity
@@ -2592,7 +2630,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.9.0';
+  const ID='roche-reference-plus', VERSION='0.9.1';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='native', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();
