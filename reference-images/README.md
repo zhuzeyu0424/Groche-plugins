@@ -1,37 +1,42 @@
-# 锁脸多图参考 0.9.1
+# 锁脸多图参考 0.9.2
 
-[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.9.1) · [上一版 0.9.0](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.9.0/plugin.json)
+[安装或更新](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/plugin.json?v=0.9.2) · [上一版 0.9.1](https://raw.githubusercontent.com/zhuzeyu0424/Groche-plugins/main/reference-images/releases/0.9.1/plugin.json)
 
-## 0.9.1 的自然抓拍
+## 新拍法「轻雾随拍」
 
-线下重复场景未指定构图时，插件根据照片编号或场景选择取景建议。指定镜头和局部特写优先。雪地保留明暗纹理，暖光集中在光源附近，夜景保留暗部。表情和视线由动作与情绪决定。以上是给模型的文字提示，不能保证每次效果。
+适合想让照片少一点锐化、颜色柔和一点，同时保留暗色衣料和远景轮廓的场景。它通过提示词控制画面，实际效果取决于模型。不会处理或覆盖已有照片。更新后保留原来的拍法。
 
-### 推荐的全局正负词
+1. 打开「锁脸多图参考 → 管理人物与画风参考」，在「为谁设置」选中角色。
+2. 展开「拍照风格与正负提示词」，把「内置拍法」改成「轻雾随拍」。如需同时用于线上人物照，勾选「线上人物照也追加这组提示词」。
+3. 点「保存参考设置」。用同一个场景对比，先清除自己以前填的强锐化、浓郁调色等冲突词。插件未改动你的原生生图配置。
+4. 对于匹配到该拍法的人物参考请求，展开「生成记录」可查看「轻雾随拍」标记及实际提示词。仅在全局填写下方文字不会触发该标记。
 
-在 Roche 的全局生图设置中分别填写。可先备份旧词。不要在插件的「补充正向提示词」和「补充负向提示词」里重复粘贴。全局设置会影响共用该配置的其他照片。
+### 全局设置（可选）
+
+如需其他照片也沿用这种风格，选好「轻雾随拍」后展开「复制到小手机全局生图」，分别复制正向词和负向词，替换 Roche 全局设置中的旧画风词。建议先备份旧词，保留角色设定。下方的补充词可以留空。
 
 **正向**
 
 ```text
-An everyday phone photo taken in the middle of a real moment. Use the available light and a gentle, true-to-life colour balance. Keep colours slightly subdued, whites clean, shadows soft but readable, and highlights small. Preserve the texture of fabric, natural skin variation and fine stray hairs where visible. If people are present, let their attention follow what is happening. Catch a shift of weight, a glance or a reaction just forming when it fits. Keep the requested viewpoint, mood and framing.
+An unedited phone snapshot. Neutral white balance, subdued colour, one dominant source of available light. Very light optical diffusion and low microcontrast. Fine edges look soft even in focus. Keep dark fabrics deep and textured. Let bright whites fade gently into nearby tones. Distant outlines stay readable while their contrast falls away. Keep skin texture subtle where visible. Unless a pose is requested, frame the moment slightly off-centre and let attention follow the action.
 ```
 
 **负向**
 
 ```text
-oversaturation, orange skin, heavy colour grading, artificial HDR, glowing outlines, over-sharpening, aggressive background blur, studio fill light, beauty filters, airbrushed skin, doll-like features, frozen expressions, vacant stares, stiff posing, distorted hands, extra fingers, duplicate people, watermarks
+yellow cast, oversaturation, aggressive HDR, digital oversharpening, crushed blacks, exaggerated pores, waxy skin, beauty filters, forced smiles, staged poses, fake bokeh, uniform blur, white veil, artificial fog, lens flare, glitter, advertising gloss, added text, logos, watermarks
 ```
 
-## 从 0.9.0 更新
+## 原有功能与设置
 
-在原来的 Roche 中更新「锁脸多图参考」，刷新一次，确认版本为 0.9.1。不要清除站点数据。原照片、面具库和预设仍沿用。新功能适用于所有角色和人设。
+在原来的 Roche 中更新「锁脸多图参考」，刷新一次，确认版本为 0.9.2。不要清除站点数据。原照片、面具库和预设仍沿用。新功能适用于所有角色和人设。
 
 打开「管理人物与画风参考」，在「为谁设置」里选人，设置好后点「保存参考设置」。
 
 - **露发整体形象**　可加 1～2 张露发半脸造型的本人头肩照。只有选中半脸露发款时才用。发型可在「可见部位参考」单独上传。露发整头照可以搭配发型图，全包款不附发型图。
 - **面罩印花**　在「面具库」点开一款，展开「单独裁剪面罩印花」，拖动分界线，点「保留下方印花」。原图保留。启用整头参考时裁剪图占用一个额外名额，只借用款式时用裁剪图替代整张面罩图。
 - **手臂纹身分区**　整体图仍放在「可见部位参考」。可另填上臂、前臂和手腕照片，选择本人左右臂和图案朝向。按描述选择一个匹配分区，缺少分区图时尝试使用整体图。长袖遮挡时跳过，卷袖、露出手腕等场景按描述判断。没有局部参考图仍可按文字生成。
-- **拍照风格与正负提示词**　线下人物照默认「低饱和生活感」，也可选「原生手机实拍」「恋人视角抓拍」或「沿用原拍法」。有脸部或眼部参考时提示模型让视线、眼睑和表情随动作变化。补充正负词各最多 600 字，负向词以英文 Avoid 段落加入提示词，保留 Roche 原有设置。多人照采用首位匹配人物的拍法。线上默认不追加这一组，勾选「线上人物照也追加这组提示词」可启用。
+- **拍照风格与正负提示词**　线下人物照默认「低饱和生活感」，也可选「轻雾随拍」「原生手机实拍」「恋人视角抓拍」或「沿用原拍法」。有脸部或眼部参考时提示模型让视线、眼睑和表情随动作变化。补充正负词各最多 600 字，负向词以英文 Avoid 段落加入提示词，保留 Roche 原有设置。多人照采用首位匹配人物的拍法。线上默认不追加这一组，勾选「线上人物照也追加这组提示词」可启用。
 - **双人参考板**　每人一栏，按名字、编号和部位标注。同框各自的面具、头发和纹身分开指定。逐张提交时两人各最多 2 张，参考板每人最多 4 份素材，额外位置留给细节。参考板合计按 1 张提交，画风图另计。
 
 ## 免费检查

@@ -1,4 +1,4 @@
-/* Roche reference enhancement 0.9.1 */
+/* Roche reference enhancement 0.9.2 */
 (()=>{
 // Shared by these two plugins. One entry point, removable handlers, no polling
 // and no reassignment after asynchronous initialization.
@@ -30,6 +30,9 @@ const portraitSlots={lookA:'露发整体形象 1',lookB:'露发整体形象 2',u
 const portraitDirections={
   phone:['原生手机实拍','Use ordinary phone optics, true material colours, a gentle falloff in focus and a little sensor texture only in deep shade.','beauty mode, crunchy sharpening, artificial lens blur'],
   soft:['低饱和生活感','Unless the scene calls for a specific palette, keep strong colours like reds and greens subdued but distinct. Preserve subtle differences in skin, cloth and shadow. Let neutral surfaces stay close to neutral away from coloured light.','all-over amber tint, crushed blacks, grey wash, synthetic glow'],
+  mist:['轻雾随拍',
+    'An unedited phone snapshot. Neutral white balance, subdued colour, one dominant source of available light. Very light optical diffusion and low microcontrast. Fine edges look soft even in focus. Keep dark fabrics deep and textured. Let bright whites fade gently into nearby tones. Distant outlines stay readable while their contrast falls away. Keep skin texture subtle where visible. Unless a pose is requested, frame the moment slightly off-centre and let attention follow the action.',
+    'yellow cast, oversaturation, aggressive HDR, digital oversharpening, crushed blacks, exaggerated pores, waxy skin, beauty filters, forced smiles, staged poses, fake bokeh, uniform blur, white veil, artificial fog, lens flare, glitter, advertising gloss, added text, logos, watermarks'],
   close:['恋人视角抓拍','Use the stated camera position. If people interact, time the shot to one person responding to the other. Keep their different rhythms, weight and distance.','synchronised posing, forced smiles, staged embrace'],
   off:['沿用原拍法','','']
 };
@@ -55,10 +58,12 @@ function portraitPrompt(text,profile,channel,refs){
   const face=refs.some(r=>['identity','appearance'].includes(r.role)||r.part==='eyes'||r.part==='look');
   const gaze=face&&pos?'Keep the requested emotion. Let open eyes converge on the actual point of interest. The lids and brows can move with a reaction, even above a mask. Respect closed eyes and deliberate camera contact.':'';
   // Roche can already include global photography settings. Keep its text verbatim.
-  const prior=text.toLowerCase();
+  const normalized=s=>s.trim().replace(/\s+/g,' ').toLowerCase();
+  const prior=normalized(text);
+  const missing=s=>s&&!prior.includes(normalized(s));
   const negatives=[neg,face&&neg?'fixed glassy stare, copied reference expressions':'',d.negative].filter(Boolean);
-  const avoid=negatives.filter(s=>!prior.includes(s.toLowerCase())).join(', ');
-  const addition=[pos,gaze,d.positive,avoid?'Avoid: '+avoid:''].filter(s=>s&&!prior.includes(s.toLowerCase())).join(' ');
+  const avoid=[...new Set(negatives.filter(missing))].join(', ');
+  const addition=[...new Set([pos,gaze,d.positive,avoid?'Avoid: '+avoid:''].filter(missing))].join(' ');
   return addition&&!text.includes(addition)?text+'\n\n'+addition:text;
 }
 
@@ -343,7 +348,35 @@ function addPortraitControls({editor,draft,el,button,slot,mark,engine,bridge,per
   const tone=panel('tones','拍照风格与正负提示词','默认只给线下人物照追加这组词。全局已填的词不必重复。选「沿用原拍法」关闭这组内置词，保留补充词与基础取景。多人照跟随首位匹配人物。');
   const mode=menu(tone,'tone','内置拍法',Object.fromEntries(Object.entries(portraitDirections).map(([k,v])=>[k,v[0]])),'soft');
   const sample=help('');tone.append(sample);
-  const show=()=>{const [,pos,neg]=portraitDirections[mode.value];sample.textContent=pos?'正向 · '+pos+'  负向 · '+neg:'已关闭内置词';};
+  const copyBox=el('details',null,{id:'rr-mist-copy',style:'margin:12px 0 16px'});
+  copyBox.append(el('summary','复制到小手机全局生图（可选）'),
+    help('只想给当前人物用，保存本页即可。全局词会影响同一配置的其他照片。请替换原词，插件下方的补充词不用重复填。'));
+  const copyStatus=el('p','',{class:'rr-help',role:'status'});
+  for(const [i,title] of [[1,'正向'],[2,'负向']]){
+    const value=portraitDirections.mist[i];
+    const field=el('textarea',null,{readonly:'',rows:3,'aria-label':'轻雾随拍全局'+title+'词',style:'user-select:text;-webkit-user-select:text'});
+    field.value=value;
+    const row=el('div',null,{style:'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px'});
+    row.append(el('strong',title+'提示词'),button('复制',async()=>{
+      try{
+        await navigator.clipboard.writeText(value);
+        copyStatus.textContent='已复制'+title+'词。';
+      }catch{
+        field.focus();field.select();field.setSelectionRange(0,value.length);
+        copyStatus.textContent='已选中'+title+'词，请长按复制。';
+      }
+    },{id:'rr-copy-mist-'+i,'aria-label':'复制'+title+'词',style:'min-height:38px;padding:6px 16px'}));
+    copyBox.append(row,field);
+  }
+  copyBox.append(copyStatus);tone.append(copyBox);
+  const show=()=>{
+    const [,pos,neg]=portraitDirections[mode.value];
+    copyBox.hidden=mode.value!=='mist';
+    copyStatus.textContent='';
+    sample.textContent=mode.value==='mist'
+      ?'主体对焦，减轻锐化，远景逐渐变柔。保留深色衣料和皮肤纹理，不给画面加白雾。'
+      :pos?'正向 · '+pos+'  负向 · '+neg:'已关闭内置词';
+  };
   show();mode.addEventListener('change',show);
   for(const [key,label] of [['positive','补充正向提示词'],['negative','补充负向提示词']]){
     const field=el('textarea',null,{id:'rr-'+key,rows:2,maxlength:600,placeholder:key==='positive'?'例如 柔和窗光、自然肤质':'例如 过度磨皮、僵硬眼神'});
@@ -1881,8 +1914,11 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     plan.prompt=[castPrompt(plan.prompt,info.context),shotDirection(info.context||requestContext,cueNames)].filter(Boolean).join('\n\n');
     if(style?.prompt)plan.prompt=applyReferencePhotoStyle(plan.prompt,style,plan.references.some(ref=>ref.role==='identity'),info.context?.emptyScene);
     const channel=(info.context||requestContext)?.channel;
+    const portraitOwner=subjects[0]?.profile;
+    const mistActive=!sceneOnly&&portraitOwner?.enabled&&portraitOwner.portraitDetails?.tone==='mist'&&
+      (channel==='offline'||channel==='online'&&portraitOwner.portraitDetails.online);
     if(!sceneOnly&&typeof portraitPrompt==='function')
-      plan.prompt=portraitPrompt(plan.prompt,subjects[0]?.profile,channel,plan.references);
+      plan.prompt=portraitPrompt(plan.prompt,portraitOwner,channel,plan.references);
     let attachments=plan.references;
     if(plan.board){
       try{attachments=[await makeBoard(plan.references),...plan.references.filter(ref=>ref.role==='style')];}
@@ -1913,6 +1949,7 @@ function createReferenceNetwork({profiles, native, engine, field, toast, fetchBa
     else if(plan.references.length&&plan.references.every(r=>r.role==='style'))record.mode='仅画风参考';
     if(plan.board){record.mode='双人参考板';record.referenceCount=plan.references.filter(ref=>ref.role!=='style').length;}
     if(style?.prompt)record.photoStyle=style.label;
+    if(mistActive)record.photoStyle=[record.photoStyle,'轻雾随拍'].filter(Boolean).join(' · ');
     if(style?.composition)record.composition=style.composition;
     engine.report(record);
     const task=(async()=>{
@@ -2630,7 +2667,7 @@ function createReferenceDelivery({store,report}){
   'use strict';
   if (!window.RochePlugin?.register) throw Error('请在 Roche 插件管理中安装。');
   window.__rocheReferencePlugin?.dispose();
-  const ID='roche-reference-plus', VERSION='0.9.1';
+  const ID='roche-reference-plus', VERSION='0.9.2';
   let disposed=false, db, runtime, loading, ui, engine, presets, hook, observer, frame=0, api, field='image', resultMode='native', noticeTimer;
   const presetRows=new Map();
   const records=new Map(), inserted=new Set(), mounts=new Map();

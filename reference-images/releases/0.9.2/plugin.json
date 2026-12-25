@@ -1,0 +1,7 @@
+{
+  "id": "roche-reference-plus",
+  "name": "锁脸多图参考",
+  "version": "0.9.2",
+  "description": "新增可选「轻雾随拍」，柔化锐利边缘、保留暗部质感，可复制全局正负提示词。",
+  "entry": "roche-reference-plus.js"
+}

@@ -1,7 +1,7 @@
 {
   "id": "roche-reference-plus",
   "name": "锁脸多图参考",
-  "version": "0.9.1",
-  "description": "重写自然抓拍提示词，区分雪地、灯光和夜景，按动作调整眼神和构图。",
-  "entry": "releases/0.9.1/roche-reference-plus.js"
+  "version": "0.9.2",
+  "description": "新增可选「轻雾随拍」，柔化锐利边缘、保留暗部质感，可复制全局正负提示词。",
+  "entry": "releases/0.9.2/roche-reference-plus.js"
 }
